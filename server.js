@@ -1,0 +1,221 @@
+const express = require('express');
+const path = require('node:path');
+const { openDb } = require('./lib/db');
+const { encrypt, sign, hashPassword, verifyPassword } = require('./lib/crypto');
+const { monthlyReport } = require('./lib/profit');
+const { syncShop } = require('./lib/sync');
+const { seedDemo } = require('./lib/demo');
+const gads = require('./lib/googleads');
+const { DOMAIN_RE } = require('./lib/shopify');
+
+function createApp(db) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '100kb' }));
+  app.use((req, res, next) => {
+    res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin' });
+    next();
+  });
+
+  // ---------- sessions (cookie signé HMAC) ----------
+  const secure = (process.env.BASE_URL || '').startsWith('https');
+  const cookieOpts = `Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${secure ? '; Secure' : ''}`;
+  const setSession = (res, uid) => {
+    const v = `${uid}.${Date.now() + 30 * 864e5}`;
+    res.append('Set-Cookie', `sid=${v}.${sign(v)}; ${cookieOpts}`);
+  };
+  const readSession = (req) => {
+    const m = /(?:^|;\s*)sid=([^;]+)/.exec(req.headers.cookie || '');
+    if (!m) return null;
+    const [uid, exp, sig] = m[1].split('.');
+    if (!sig || sign(`${uid}.${exp}`) !== sig || Number(exp) < Date.now()) return null;
+    return Number(uid);
+  };
+  const auth = (req, res, next) => {
+    const uid = readSession(req);
+    if (!uid) return res.status(401).json({ error: 'Non connecté' });
+    req.uid = uid; next();
+  };
+  // CSRF : les écritures doivent être du JSON (impossible en formulaire cross-site)
+  app.use('/api', (req, res, next) => {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.is('json') && req.path !== '/google/callback')
+      return res.status(415).json({ error: 'JSON requis' });
+    next();
+  });
+
+  const attempts = new Map();
+  const throttle = (req, res, next) => {
+    const k = req.ip, now = Date.now();
+    const a = (attempts.get(k) || []).filter((t) => now - t < 15 * 60e3);
+    if (a.length >= 10) return res.status(429).json({ error: 'Trop de tentatives, réessaie dans 15 min' });
+    a.push(now); attempts.set(k, a); next();
+  };
+
+  app.post('/api/signup', throttle, (req, res) => {
+    const { email, password } = req.body || {};
+    if (!/^\S+@\S+\.\S+$/.test(email || '') || (password || '').length < 8)
+      return res.status(400).json({ error: 'Email valide et mot de passe de 8 caractères minimum' });
+    try {
+      const r = db.prepare('INSERT INTO users (email,pw_hash) VALUES (?,?)').run(email.toLowerCase(), hashPassword(password));
+      setSession(res, Number(r.lastInsertRowid));
+      res.json({ ok: true });
+    } catch { res.status(409).json({ error: 'Cet email existe déjà' }); }
+  });
+  app.post('/api/login', throttle, (req, res) => {
+    const { email, password } = req.body || {};
+    const u = db.prepare('SELECT * FROM users WHERE email=?').get(String(email || '').toLowerCase());
+    if (!u || !verifyPassword(String(password || ''), u.pw_hash)) return res.status(401).json({ error: 'Identifiants incorrects' });
+    setSession(res, u.id); res.json({ ok: true });
+  });
+  app.post('/api/logout', (req, res) => {
+    res.append('Set-Cookie', 'sid=; Path=/; Max-Age=0'); res.json({ ok: true });
+  });
+  app.get('/api/me', auth, (req, res) => {
+    const u = db.prepare('SELECT email FROM users WHERE id=?').get(req.uid);
+    res.json({ email: u.email, googleConfigured: gads.configured() });
+  });
+
+  // ---------- boutiques ----------
+  const publicShop = (s) => ({
+    id: s.id, name: s.name, currency: s.currency, isDemo: !!s.is_demo,
+    shopifyDomain: s.shopify_domain, shopifyConnected: !!s.shopify_token,
+    gadsCustomerId: s.gads_customer_id, gadsLoginCustomerId: s.gads_login_customer_id,
+    gadsConnected: !!s.gads_refresh_token,
+    feePct: s.fee_pct, feeFixed: s.fee_fixed, shippingCost: s.shipping_cost, defaultCogsPct: s.default_cogs_pct,
+    lastSyncAt: s.last_sync_at, lastSyncError: s.last_sync_error,
+  });
+  const ownShop = (req, res, next) => {
+    const s = db.prepare('SELECT * FROM shops WHERE id=? AND user_id=?').get(Number(req.params.id), req.uid);
+    if (!s) return res.status(404).json({ error: 'Boutique introuvable' });
+    req.shop = s; next();
+  };
+  const num = (v, min, max) => { const n = Number(v); return Number.isFinite(n) && n >= min && n <= max ? n : null; };
+
+  app.get('/api/shops', auth, (req, res) =>
+    res.json(db.prepare('SELECT * FROM shops WHERE user_id=? ORDER BY id').all(req.uid).map(publicShop)));
+
+  app.post('/api/shops', auth, (req, res) => {
+    const name = String(req.body?.name || '').trim().slice(0, 80);
+    if (!name) return res.status(400).json({ error: 'Nom requis' });
+    const demo = !!req.body?.demo;
+    const r = db.prepare('INSERT INTO shops (user_id,name,is_demo) VALUES (?,?,?)').run(req.uid, name, demo ? 1 : 0);
+    if (demo) seedDemo(db, Number(r.lastInsertRowid));
+    res.json({ id: Number(r.lastInsertRowid) });
+  });
+
+  app.patch('/api/shops/:id', auth, ownShop, (req, res) => {
+    const b = req.body || {}, sets = [], vals = [];
+    const put = (col, v) => { sets.push(`${col}=?`); vals.push(v); };
+    if (b.name !== undefined) { const n = String(b.name).trim().slice(0, 80); if (!n) return res.status(400).json({ error: 'Nom invalide' }); put('name', n); }
+    for (const [key, col, max] of [['feePct','fee_pct',100],['feeFixed','fee_fixed',1000],['shippingCost','shipping_cost',1000],['defaultCogsPct','default_cogs_pct',100]]) {
+      if (b[key] !== undefined) { const n = num(b[key], 0, max); if (n === null) return res.status(400).json({ error: `${key} invalide` }); put(col, n); }
+    }
+    if (b.shopifyDomain !== undefined) {
+      const d = String(b.shopifyDomain).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+      if (d && !DOMAIN_RE.test(d)) return res.status(400).json({ error: 'Domaine attendu : ma-boutique.myshopify.com' });
+      put('shopify_domain', d || null);
+    }
+    if (b.shopifyToken) put('shopify_token', encrypt(String(b.shopifyToken).trim()));
+    if (b.disconnectShopify) { put('shopify_domain', null); put('shopify_token', null); }
+    if (b.gadsCustomerId !== undefined) {
+      const c = String(b.gadsCustomerId).replace(/\D/g, '');
+      if (c && c.length !== 10) return res.status(400).json({ error: 'ID Google Ads : 10 chiffres' });
+      put('gads_customer_id', c || null);
+    }
+    if (b.gadsLoginCustomerId !== undefined) put('gads_login_customer_id', String(b.gadsLoginCustomerId).replace(/\D/g, '') || null);
+    if (b.disconnectGoogle) put('gads_refresh_token', null);
+    if (sets.length) db.prepare(`UPDATE shops SET ${sets.join(',')} WHERE id=?`).run(...vals, req.shop.id);
+    res.json(publicShop(db.prepare('SELECT * FROM shops WHERE id=?').get(req.shop.id)));
+  });
+
+  app.delete('/api/shops/:id', auth, ownShop, (req, res) => {
+    db.prepare('DELETE FROM shops WHERE id=?').run(req.shop.id); res.json({ ok: true });
+  });
+
+  app.post('/api/shops/:id/sync', auth, ownShop, async (req, res) => {
+    if (req.shop.is_demo) return res.json({ errors: [] });
+    const errors = await syncShop(db, req.shop, num(req.body?.days, 1, 730) || 90);
+    res.json({ errors });
+  });
+
+  // ---------- Google OAuth ----------
+  app.get('/api/shops/:id/google/connect', auth, ownShop, (req, res) => {
+    if (!gads.configured()) return res.status(400).send('Google Ads non configuré côté serveur (voir README)');
+    const st = `${req.shop.id}.${req.uid}.${Date.now()}`;
+    res.redirect(gads.authUrl(`${st}.${sign(st)}`));
+  });
+  app.get('/api/google/callback', auth, async (req, res) => {
+    try {
+      const [sid, uid, ts, sig] = String(req.query.state || '').split('.');
+      if (sign(`${sid}.${uid}.${ts}`) !== sig || Number(uid) !== req.uid || Date.now() - Number(ts) > 600e3) throw new Error('État OAuth invalide');
+      const shop = db.prepare('SELECT id FROM shops WHERE id=? AND user_id=?').get(Number(sid), req.uid);
+      if (!shop) throw new Error('Boutique introuvable');
+      const tok = await gads.exchangeCode(String(req.query.code));
+      if (!tok.refresh_token) throw new Error('Pas de refresh token reçu');
+      db.prepare('UPDATE shops SET gads_refresh_token=? WHERE id=?').run(encrypt(tok.refresh_token), shop.id);
+      res.redirect('/#connexions');
+    } catch (e) { res.status(400).send('Erreur Google : ' + String(e.message).replace(/[<>&]/g, '')); }
+  });
+
+  // ---------- rapports ----------
+  app.get('/api/shops/:id/report', auth, ownShop, (req, res) => {
+    const re = /^\d{4}-\d{2}$/;
+    const now = new Date(), cur = now.toISOString().slice(0, 7);
+    const from = re.test(req.query.from) ? req.query.from : new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString().slice(0, 7);
+    const to = re.test(req.query.to) ? req.query.to : cur;
+    res.json(monthlyReport(db, req.shop, from, to));
+  });
+
+  // ---------- dépenses manuelles ----------
+  app.get('/api/shops/:id/expenses', auth, ownShop, (req, res) =>
+    res.json(db.prepare('SELECT id,month,category,label,amount FROM expenses WHERE shop_id=? ORDER BY month DESC, id DESC').all(req.shop.id)));
+  app.post('/api/shops/:id/expenses', auth, ownShop, (req, res) => {
+    const { month, category, label, amount } = req.body || {};
+    const a = num(amount, 0, 1e9);
+    if (!/^\d{4}-\d{2}$/.test(month) || !['ads', 'other'].includes(category) || !String(label || '').trim() || a === null)
+      return res.status(400).json({ error: 'Mois, catégorie, libellé et montant requis' });
+    db.prepare('INSERT INTO expenses (shop_id,month,category,label,amount) VALUES (?,?,?,?,?)')
+      .run(req.shop.id, month, category, String(label).trim().slice(0, 80), a);
+    res.json({ ok: true });
+  });
+  app.delete('/api/shops/:id/expenses/:eid', auth, ownShop, (req, res) => {
+    db.prepare('DELETE FROM expenses WHERE id=? AND shop_id=?').run(Number(req.params.eid), req.shop.id); res.json({ ok: true });
+  });
+
+  // ---------- coûts produits ----------
+  app.get('/api/shops/:id/products', auth, ownShop, (req, res) => {
+    res.json(db.prepare(`
+      SELECT i.sku, MAX(i.title) title, ROUND(AVG(i.unit_price),2) price,
+             ROUND(MAX(i.unit_cost),2) shopifyCost, pc.cost overrideCost, SUM(i.qty) sold
+      FROM order_items i LEFT JOIN product_costs pc ON pc.shop_id=i.shop_id AND pc.sku=i.sku
+      WHERE i.shop_id=? AND i.sku != '' GROUP BY i.sku ORDER BY sold DESC`).all(req.shop.id));
+  });
+  app.put('/api/shops/:id/products/:sku', auth, ownShop, (req, res) => {
+    const c = req.body?.cost;
+    if (c === null || c === '') db.prepare('DELETE FROM product_costs WHERE shop_id=? AND sku=?').run(req.shop.id, req.params.sku);
+    else {
+      const n = num(c, 0, 1e6); if (n === null) return res.status(400).json({ error: 'Coût invalide' });
+      db.prepare('INSERT OR REPLACE INTO product_costs (shop_id,sku,cost) VALUES (?,?,?)').run(req.shop.id, req.params.sku, n);
+    }
+    res.json({ ok: true });
+  });
+
+  app.use(express.static(path.join(__dirname, 'public')));
+  return app;
+}
+
+if (require.main === module) {
+  const db = openDb(process.env.DB_PATH || path.join(__dirname, 'data', 'app.db'));
+  const app = createApp(db);
+  const port = process.env.PORT || 3000;
+  app.listen(port, () => console.log(`Shop Profit sur http://localhost:${port}`));
+  // Synchronisation automatique toutes les 6 h
+  const syncAll = async () => {
+    for (const s of db.prepare('SELECT * FROM shops WHERE is_demo=0').all()) {
+      try { await syncShop(db, s, 45); } catch (e) { console.error('sync', s.id, e.message); }
+    }
+  };
+  setInterval(syncAll, 6 * 3600e3).unref();
+}
+
+module.exports = { createApp };

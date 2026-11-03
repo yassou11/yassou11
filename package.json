@@ -1,0 +1,12 @@
+{
+  "name": "shop-profit",
+  "version": "1.0.0",
+  "description": "Suivi de rentabilité multi-boutiques (Shopify + Google Ads)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/profit.test.js"
+  },
+  "engines": { "node": ">=22.13" },
+  "dependencies": { "express": "^4.21.2" }
+}
