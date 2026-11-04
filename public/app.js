@@ -178,8 +178,10 @@ function pkPaint() {
   $$('#cals .d').forEach((b) => { const dt = new Date(+b.dataset.t);
     b.classList.toggle('in', !!(rs && re && dt >= rs && dt <= re)); b.classList.toggle('start', sameDay(dt, rs)); b.classList.toggle('end', sameDay(dt, re)); });
   const n = rs && re ? Math.round((re - rs) / 864e5) + 1 : 1;
-  $('#popLbl').innerHTML = pk.pick && !pk.hover ? 'Choisis le dernier jour…' : `<b>${fmtD(rs, true)}</b> → <b>${fmtD(re || rs, true)}</b> · ${n} jour${n > 1 ? 's' : ''}`;
-  $('#popApply').disabled = !!pk.pick && !pk.hover;
+  $('#popLbl').innerHTML = pk.pick && !pk.hover
+    ? `<b>${fmtD(pk.pick, true)}</b> · 1 jour <span class="mut">— clique un 2e jour pour une période, ou « Appliquer » pour ce seul jour</span>`
+    : `<b>${fmtD(rs, true)}</b> → <b>${fmtD(re || rs, true)}</b> · ${n} jour${n > 1 ? 's' : ''}`;
+  $('#popApply').disabled = !pk.sel.s;      // un seul jour choisi = période d'un jour : « Appliquer » reste possible
 }
 function pkPresets() {
   $('#presets').innerHTML = Object.keys(PRESETS).map((k) => `<button type="button" class="${k === pk.preset ? 'on' : ''}">${k}</button>`).join('');
@@ -201,10 +203,15 @@ function mountPicker() {
   };
   $('#popCancel').onclick = () => $('#pop').classList.toggle('open', false);
   $('#popApply').onclick = () => {
-    if (!pk.sel.s || !pk.sel.e) return;
-    state.range = { from: iso(pk.sel.s), to: iso(pk.sel.e), preset: pk.preset }; saveRange();
+    // Premier jour cliqué sans second clic : période d'un seul jour (le survol d'autres jours ne compte pas)
+    const a = pk.pick || pk.sel.s, z = pk.pick ? pk.pick : (pk.sel.e || pk.sel.s);
+    if (!a) return;
+    state.range = { from: iso(a <= z ? a : z), to: iso(a <= z ? z : a), preset: pk.preset }; saveRange();
+    pk.pick = null; pk.hover = null;
     $('#pop').classList.toggle('open', false); renderView();
   };
+  // quand la souris quitte les calendriers, l'aperçu de la plage revient au jour de départ
+  $('#cals').addEventListener('mouseleave', () => { if (pk.pick) { pk.hover = null; pkPaint(); } });
 }
 if (!window.__pkBound) { window.__pkBound = true; document.addEventListener('click', (e) => { if (!e.composedPath().some((n) => n.id === 'drWrap')) $('#pop')?.classList.toggle('open', false); }); }
 
