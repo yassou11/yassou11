@@ -2,7 +2,7 @@ const express = require('express');
 const path = require('node:path');
 const { openDb } = require('./lib/db');
 const { encrypt, sign, hashPassword, verifyPassword } = require('./lib/crypto');
-const { monthlyReport, dailyReport } = require('./lib/profit');
+const { monthlyReport, dailyReport, consolidate } = require('./lib/profit');
 const { syncShop } = require('./lib/sync');
 const { seedDemo } = require('./lib/demo');
 const gads = require('./lib/googleads');
@@ -164,6 +164,14 @@ function createApp(db) {
     const from = re.test(req.query.from) ? req.query.from : new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString().slice(0, 7);
     const to = re.test(req.query.to) ? req.query.to : cur;
     res.json(monthlyReport(db, req.shop, from, to));
+  });
+
+  // Vue consolidée : toutes les boutiques de l'utilisateur pour un mois
+  app.get('/api/overview', auth, (req, res) => {
+    const month = /^\d{4}-\d{2}$/.test(req.query.month) ? req.query.month : new Date().toISOString().slice(0, 7);
+    const shops = db.prepare('SELECT * FROM shops WHERE user_id=? ORDER BY id').all(req.uid);
+    const rows = shops.map((s) => ({ id: s.id, name: s.name, currency: s.currency, isDemo: !!s.is_demo, ...monthlyReport(db, s, month, month).total }));
+    res.json({ month, shops: rows, total: consolidate(rows), currencies: [...new Set(shops.map((s) => s.currency))] });
   });
 
   // ---------- suivi quotidien ----------

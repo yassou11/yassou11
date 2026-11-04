@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 process.env.APP_SECRET = 'test';
 const { openDb } = require('../lib/db');
-const { monthlyReport, dailyReport } = require('../lib/profit');
+const { monthlyReport, dailyReport, consolidate } = require('../lib/profit');
 
 // Reproduit les chiffres du tableur : VENTE 33,99 / ADS 36 / PRODUIT 16,47 / outils 52,20 / frais 2 % / TVA 20 % / IS 15 %
 test('récap mensuel identique au tableur', () => {
@@ -65,4 +65,28 @@ test('suivi quotidien : CPM, CTR, CPC, CPA, P/L, ROI', () => {
   assert.equal(d.pl, 13.41);                  // 26,82 encaissé − 13,41 de pub
   assert.equal(d.rRoi, 3);
   assert.equal(d.cRoi, 2);
+});
+
+test('consolidation de plusieurs boutiques', () => {
+  const a = { vente: 100, cash: 100, produit: 30, ads: 20, fixes: 10, fees: 2, orders: 2, margeBrute: 38, margeNette: 30, tva: 8, impot: 0 };
+  const b = { vente: 300, cash: 250, produit: 90, ads: 80, fixes: 20, fees: 6, orders: 6, margeBrute: 104, margeNette: 80, tva: 24, impot: 0 };
+  const t = consolidate([a, b]);
+  assert.equal(t.vente, 400);
+  assert.equal(t.ads, 100);
+  assert.equal(t.margeNette, 110);
+  assert.equal(t.pctMargeNette, 27.5);
+  assert.equal(t.rRoi, 4);
+  assert.equal(t.cRoi, 3.5);
+  assert.equal(t.cpa, 12.5);
+});
+
+test('boutique vide : totaux à zéro, pas undefined', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO users (email,pw_hash) VALUES ('a@b.c','x')").run();
+  db.prepare("INSERT INTO shops (user_id,name) VALUES (1,'Vide')").run();
+  const shop = db.prepare('SELECT * FROM shops WHERE id=1').get();
+  const { total } = monthlyReport(db, shop, '2026-11', '2026-11');
+  assert.equal(total.orders, 0);
+  assert.equal(total.vente, 0);
+  assert.equal(total.margeNette, 0);
 });

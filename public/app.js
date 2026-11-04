@@ -11,7 +11,7 @@ async function api(path, method = 'GET', body) {
   return j;
 }
 const shop = () => state.shops.find((s) => s.id === state.shopId);
-const money = (n, d = 0) => n == null ? '–' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: shop()?.currency || 'EUR', maximumFractionDigits: d }).format(n);
+const money = (n, d = 0) => n == null ? '–' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: (shop() || state.shops[0])?.currency || 'EUR', maximumFractionDigits: d }).format(n);
 const pct = (n) => n == null ? '–' : n.toFixed(2).replace('.', ',') + '%';
 const xr = (n) => n == null ? '–' : n.toFixed(2).replace('.', ',') + 'x';
 const num2 = (n) => n == null ? '–' : new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(n);
@@ -20,7 +20,7 @@ const cls = (n) => n > 0 ? 'good' : n < 0 ? 'bad' : '';
 async function boot() {
   try { state.me = await api('/me'); } catch { return renderLogin(); }
   state.shops = await api('/shops');
-  if (!state.shops.find((s) => s.id === state.shopId)) state.shopId = state.shops[0]?.id ?? null;
+  if (!(state.shopId === 'all' && state.shops.length > 1) && !state.shops.find((s) => s.id === state.shopId)) state.shopId = state.shops[0]?.id ?? null;
   if (location.hash === '#connexions') state.tab = 'connexions';
   render();
 }
@@ -43,17 +43,46 @@ function renderLogin(msg = '') {
 function render() {
   const tabs = [['dashboard', 'Tableau de bord'], ['depenses', 'Dépenses'], ['produits', 'Coûts produits'], ['connexions', 'Connexions'], ['reglages', 'Réglages']];
   $('#app').innerHTML = `<header><h1>💰 Shop Profit</h1>
-    <select id="sel">${state.shops.map((s) => `<option value="${s.id}" ${s.id === state.shopId ? 'selected' : ''}>${esc(s.name)}${s.isDemo ? ' (démo)' : ''}</option>`).join('')}</select>
+    <select id="sel">${state.shops.length > 1 ? `<option value="all" ${state.shopId === 'all' ? 'selected' : ''}>★ Toutes les boutiques</option>` : ''}${state.shops.map((s) => `<option value="${s.id}" ${s.id === state.shopId ? 'selected' : ''}>${esc(s.name)}${s.isDemo ? ' (démo)' : ''}</option>`).join('')}</select>
     <button class="btn sec" id="add">+ Boutique</button><button class="btn sec" id="demo">Boutique démo</button>
     <span style="flex:1"></span><span class="mute">${esc(state.me.email)}</span><button class="btn sec" id="out">Déconnexion</button></header>
-    <main>${shop() ? `<nav>${tabs.map(([k, l]) => `<button data-t="${k}" class="${state.tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav><div id="view"></div>`
+    <main>${state.shopId === 'all' ? '<div id="view"></div>' : shop() ? `<nav>${tabs.map(([k, l]) => `<button data-t="${k}" class="${state.tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav><div id="view"></div>`
       : '<div class="card">Crée ta première boutique avec « + Boutique », ou teste avec « Boutique démo ».</div>'}</main>`;
-  $('#sel').onchange = (e) => { state.shopId = Number(e.target.value); render(); };
+  $('#sel').onchange = (e) => { state.shopId = e.target.value === 'all' ? 'all' : Number(e.target.value); render(); };
   $('#out').onclick = async () => { await api('/logout', 'POST', {}); renderLogin(); };
   $('#add').onclick = async () => { const name = prompt('Nom de la boutique ?'); if (name) { const r = await api('/shops', 'POST', { name }); state.shopId = r.id; state.tab = 'connexions'; boot(); } };
   $('#demo').onclick = async () => { const r = await api('/shops', 'POST', { name: 'Boutique démo', demo: true }); state.shopId = r.id; state.tab = 'dashboard'; boot(); };
   document.querySelectorAll('nav button').forEach((b) => b.onclick = () => { state.tab = b.dataset.t; render(); });
-  if (shop()) ({ dashboard, depenses, produits, connexions, reglages })[state.tab]($('#view'));
+  if (state.shopId === 'all') overview($('#view'));
+  else if (shop()) ({ dashboard, depenses, produits, connexions, reglages })[state.tab]($('#view'));
+}
+
+const box = (l, val, c = '') => `<div class="rb ${c}"><small>${l}</small><b>${val}</b></div>`;
+const big = (l, val, p) => `<div class="big"><span>${l}</span><b class="${cls(val)}">${money(val, 2)}</b><small>${pct(p)}</small></div>`;
+
+async function overview(v) {
+  const month = state.month || (state.month = new Date().toISOString().slice(0, 7));
+  const o = await api(`/overview?month=${month}`);
+  const m = o.total;
+  const rows = [...o.shops].sort((a, b) => b.margeNette - a.margeNette);
+  v.innerHTML = `
+  <div class="row"><label>Mois<input type="month" id="mo" value="${month}"></label>
+    <span class="pill">${o.shops.length} boutiques</span></div>
+  ${o.currencies.length > 1 ? `<div class="err">⚠ Devises différentes (${o.currencies.join(', ')}) : les montants sont additionnés sans conversion.</div>` : ''}
+  <div class="card"><h2>Toutes les boutiques · ${month}</h2><div class="recap">
+    <div class="r3">${box('ADS', money(m.ads, 2), 'red')}${box('PRODUIT', money(m.produit, 2), 'red')}${box('VENTE', money(m.vente, 2), 'green')}</div>
+    ${big('MARGE BRUT', m.margeBrute, m.pctMargeBrute)}${big('MARGE NET', m.margeNette, m.pctMargeNette)}
+    <div class="r2">${box('TVA', money(m.tva, 2))}${box('IMPÔT', money(m.impot, 2))}</div>
+    <div class="r4">${box('COÛT PUB', pct(m.pctPub))}${box('COÛT PROD', pct(m.pctProduit))}${box('COÛT APP/OUTILS', pct(m.pctFixes))}${box('FRAIS PAIEMENT', pct(m.pctFees))}</div>
+    <div class="r4">${box('MARGE BRUT', pct(m.pctMargeBrute))}${box('COÛT TVA', pct(m.pctTva))}${box('COÛT IS', pct(m.pctImpot))}${box('MARGE NET', pct(m.pctMargeNette))}</div>
+    <div class="r4">${box('R-ROI', xr(m.rRoi))}${box('C-ROI', xr(m.cRoi))}${box('CPA', money(m.cpa, 2))}${box('Panier moyen', money(m.aov, 2))}</div>
+  </div></div>
+  <div class="card"><h2>Comparatif par boutique</h2><div class="scroll"><table><thead><tr><th>Boutique</th><th>Cmd</th><th>Vente</th><th>Ads</th><th>Produit</th><th>Charges fixes</th><th>Marge brut</th><th>Marge net</th><th>Net %</th><th>R-ROI</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td><a href="#" data-go="${r.id}">${esc(r.name)}${r.isDemo ? ' (démo)' : ''}</a></td><td>${r.orders}</td><td>${money(r.vente)}</td><td>${money(r.ads)}</td><td>${money(r.produit)}</td><td>${money(r.fixes)}</td><td class="${cls(r.margeBrute)}">${money(r.margeBrute)}</td><td class="${cls(r.margeNette)}">${money(r.margeNette)}</td><td>${pct(r.pctMargeNette)}</td><td>${xr(r.rRoi)}</td></tr>`).join('')}
+    <tr class="total"><td>Total</td><td>${m.orders}</td><td>${money(m.vente)}</td><td>${money(m.ads)}</td><td>${money(m.produit)}</td><td>${money(m.fixes)}</td><td class="${cls(m.margeBrute)}">${money(m.margeBrute)}</td><td class="${cls(m.margeNette)}">${money(m.margeNette)}</td><td>${pct(m.pctMargeNette)}</td><td>${xr(m.rRoi)}</td></tr>
+    </tbody></table></div><p class="mute">Clique sur le nom d'une boutique pour ouvrir son détail (suivi quotidien, dépenses, connexions).</p></div>`;
+  $('#mo').onchange = (e) => { if (e.target.value) { state.month = e.target.value; overview(v); } };
+  v.querySelectorAll('[data-go]').forEach((a) => a.onclick = (e) => { e.preventDefault(); state.shopId = Number(a.dataset.go); state.tab = 'dashboard'; render(); });
 }
 
 async function dashboard(v) {
@@ -66,8 +95,6 @@ async function dashboard(v) {
     api(`/shops/${state.shopId}/daily?month=${month}`),
   ]);
   const m = rm.months[0] || rm.total, set = rm.settings;
-  const box = (l, val, c = '') => `<div class="rb ${c}"><small>${l}</small><b>${val}</b></div>`;
-  const big = (l, val, p) => `<div class="big"><span>${l}</span><b class="${cls(val)}">${money(val, 2)}</b><small>${pct(p)}</small></div>`;
   const d = daily.days, T = daily.total;
   const cell = (r, k, unit) => r.google || r.date === 'Total'
     ? (unit ? money(r[k], 2) : num2(r[k]))
