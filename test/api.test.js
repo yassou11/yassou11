@@ -82,3 +82,14 @@ test('paliers de coût : enregistrement, lecture, remplacement, suppression, val
   assert.equal((await call('GET', `/shops/${shop}/tiers`)).body.products.length, 0);
   close();
 });
+
+test('récap par semaine : route /weekly, nombre de semaines borné', async () => {
+  const { call, close } = await boot();
+  await call('POST', '/signup', { email: 'a@b.co', password: 'password1' });
+  const shop = (await call('POST', '/shops', { name: 'S' })).body.id;
+  const r = (await call('GET', `/shops/${shop}/weekly?weeks=5`)).body;
+  assert.equal(r.weeks.length, 5); assert.equal(r.weeks[0].partial === true || r.weeks[0].partial === false, true);
+  assert.equal((await call('GET', `/shops/${shop}/weekly?weeks=999`)).body.weeks.length, 52);
+  assert.equal((await call('GET', `/shops/${shop}/weekly`)).body.weeks.length, 12);
+  close();
+});

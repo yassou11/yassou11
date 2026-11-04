@@ -16,6 +16,7 @@ Node ≥ 22.13 (SQLite intégré, aucune dépendance native). Le bouton « Essay
 
 - **Période libre** : le calendrier en haut à droite permet de choisir des raccourcis (aujourd'hui, 7 jours, ce mois-ci…) ou une plage de jours à la main. Les variations affichées comparent avec la période précédente de même durée.
 - **Plusieurs boutiques** : menu en haut à gauche, avec « ★ Toutes les boutiques » (total consolidé + comparatif).
+- **Semaines** : récap lundi → dimanche, détail au survol ou au clic, export CSV pour garder une trace.
 - **Suivi quotidien** : Adspend, Impressions, CPM, Clics, CTR, CPC, Sales #, Sales, Cash collected, CPA, P/L, R-ROI, C-ROI, Notes. Adspend/impressions/clics viennent de Google Ads ; sinon les cases sont éditables. Cash collected = encaissé − remboursé (Shopify). P/L = cash − adspend.
 - **Récap** (base TTC) : Vente · Ads · Produit · Marge brut = Vente − Ads − Produit − charges fixes − frais de paiement · TVA = collectée (Vente × t/(1+t)) − déductible saisie · Impôt = IS × max(0, marge brut − TVA) · Marge net = marge brut − TVA − impôt, plus tous les ratios en % de la vente.
 - **Aucun taux imposé** : frais de paiement, TVA, IS, coût produit par défaut valent 0 tant que tu ne les renseignes pas (Réglages). L'app te l'indique.

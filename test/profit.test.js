@@ -171,3 +171,25 @@ test('coût produit : manuel (SKU) > paliers > Shopify > 33,33 % par défaut', (
   const { current } = compare(db, shop, '2026-11-01', '2026-11-30');
   assert.equal(current.produit, Math.round((12.8 + 30 * 0.3333 + 5 + 6) * 100) / 100);
 });
+
+test('récap par semaine : semaines du lundi au dimanche, semaine en cours partielle, total cohérent', () => {
+  const { weeklyReport } = require('../lib/profit');
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO users (email,pw_hash) VALUES ('a@b.c','x')").run();
+  db.prepare("INSERT INTO shops (user_id,name) VALUES (1,'S')").run();
+  const o = db.prepare("INSERT INTO orders (shop_id,order_id,name,date,gross,revenue,cash,cancelled) VALUES (1,?,?,?,?,?,?,0)");
+  o.run('a', '#1', '2026-10-26', 100, 100, 100);    // lundi  -> semaine du 26 oct.
+  o.run('b', '#2', '2026-11-01', 50, 50, 50);       // dimanche -> même semaine
+  o.run('c', '#3', '2026-11-02', 30, 30, 30);       // lundi suivant -> semaine en cours
+  db.prepare("INSERT INTO ad_spend (shop_id,date,source,cost) VALUES (1,'2026-10-30','google',40)").run();
+  const shop = db.prepare('SELECT * FROM shops WHERE id=1').get();
+
+  const r = weeklyReport(db, shop, 3, '2026-11-04');                // un mercredi
+  assert.deepEqual(r.weeks.map((w) => [w.from, w.to]), [['2026-11-02', '2026-11-08'], ['2026-10-26', '2026-11-01'], ['2026-10-19', '2026-10-25']]);
+  assert.equal(r.weeks[0].partial, true); assert.equal(r.weeks[0].until, '2026-11-04');
+  assert.equal(r.weeks[1].partial, false);
+  assert.equal(r.weeks[0].vente, 30);
+  assert.equal(r.weeks[1].vente, 150); assert.equal(r.weeks[1].orders, 2); assert.equal(r.weeks[1].ads, 40);
+  assert.equal(r.weeks[2].vente, 0);
+  assert.equal(r.total.vente, 180); assert.equal(r.total.ads, 40);
+});

@@ -3,7 +3,7 @@ const path = require('node:path');
 const { openDb, tx } = require('./lib/db');
 const { parseAdsCsv } = require('./lib/adscsv');
 const { encrypt, decrypt, sign, hashPassword, verifyPassword } = require('./lib/crypto');
-const { compare, monthlyReport, dailyReport, consolidate, addDays, diffDays } = require('./lib/profit');
+const { compare, monthlyReport, weeklyReport, dailyReport, consolidate, addDays, diffDays } = require('./lib/profit');
 const { syncShop } = require('./lib/sync');
 const { seedDemo } = require('./lib/demo');
 const gads = require('./lib/googleads');
@@ -204,6 +204,11 @@ function createApp(db) {
     const n = Math.min(24, Math.max(1, Number(req.query.months) || 6));
     const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - (n - 1));
     res.json(monthlyReport(db, req.shop, d.toISOString().slice(0, 7), new Date().toISOString().slice(0, 7)));
+  });
+  // Récap semaine par semaine (lundi → dimanche)
+  app.get('/api/shops/:id/weekly', auth, ownShop, (req, res) => {
+    const n = Math.min(52, Math.max(1, Math.floor(Number(req.query.weeks)) || 12));
+    res.json(weeklyReport(db, req.shop, n));
   });
   // Vue consolidée : toutes les boutiques de l'utilisateur sur la même période
   app.get('/api/overview', auth, (req, res) => {

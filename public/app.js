@@ -79,7 +79,7 @@ function renderLogin(msg = '') {
   });
 }
 
-const NAV = [['overview', '▦', "Vue d'ensemble"], ['daily', '▤', 'Suivi quotidien'], ['expenses', '€', 'Dépenses'], ['products', '◧', 'Produits'], ['connections', '⇄', 'Connexions'], ['settings', '⚙', 'Réglages']];
+const NAV = [['overview', '▦', "Vue d'ensemble"], ['daily', '▤', 'Suivi quotidien'], ['weeks', '◫', 'Semaines'], ['expenses', '€', 'Dépenses'], ['products', '◧', 'Produits'], ['connections', '⇄', 'Connexions'], ['settings', '⚙', 'Réglages']];
 const TITLES = Object.fromEntries(NAV.map(([k, , l]) => [k, l]));
 const RANGE_VIEWS = ['overview', 'daily'];
 
@@ -298,6 +298,58 @@ VIEWS.all = async (v) => {
     ${rows.map((r) => `<tr><td><a href="#" class="lnk" data-go="${r.id}">${esc(r.name)}${r.isDemo ? ' (démo)' : ''}</a></td><td>${r.orders}</td><td>${money(r.vente)}</td><td>${money(r.ads)}</td><td>${money(r.produit)}</td><td>${money(r.fixes)}</td><td class="${cls(r.margeBrute)}">${money(r.margeBrute)}</td><td class="${cls(r.margeNette)}">${money(r.margeNette)}</td><td>${pct(r.pctMargeNette)}</td><td>${xr(r.rRoi)}</td></tr>`).join('')}
     <tr class="tot"><td>Total</td><td>${m.orders}</td><td>${money(m.vente)}</td><td>${money(m.ads)}</td><td>${money(m.produit)}</td><td>${money(m.fixes)}</td><td class="${cls(m.margeBrute)}">${money(m.margeBrute)}</td><td class="${cls(m.margeNette)}">${money(m.margeNette)}</td><td>${pct(m.pctMargeNette)}</td><td>${xr(m.rRoi)}</td></tr></tbody></table></div></div>`;
   $$('[data-go]', v).forEach((a) => a.onclick = (e) => { e.preventDefault(); state.shopId = Number(a.dataset.go); state.view = 'overview'; render(); });
+};
+
+/* Récap semaine par semaine : survol = détail dans une bulle, clic = détail sous la ligne, export CSV pour garder une trace */
+VIEWS.weeks = async (v) => {
+  const s = shop(), n = state.weeksN || 12;
+  const r = await api(`/shops/${s.id}/weekly?weeks=${n}`), rows = r.weeks;
+  const fd = (d, y) => parseISO(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', ...(y ? { year: 'numeric' } : {}) });
+  const lbl = (w) => `${fd(w.from)} → ${fd(w.to, true)}`;
+  const line = (l, val, cl = '', bold) => `<tr class="${bold ? 'b' : ''}"><td>${l}</td><td class="${cl}">${val}</td></tr>`;
+  const recap = (w) => `<table class="tt"><tbody>
+    ${line('Vente TTC', money(w.vente, 2))}${line('− Produit', money(w.produit, 2))}${w.importFees ? line('− Import / douane', money(w.importFees, 2)) : ''}${line('− Publicité', money(w.ads, 2))}
+    ${line('− Charges fixes', money(w.fixes, 2))}${line('− Frais de paiement', money(w.fees, 2))}${line('= Marge brute', money(w.margeBrute, 2), cls(w.margeBrute), true)}
+    ${line('− TVA · Impôt', money(w.tva + w.impot, 2))}${w.social ? line('− URSSAF / cotisations', money(w.social, 2)) : ''}${line('= Marge nette', `${money(w.margeNette, 2)} <span class="mut">(${pct(w.pctMargeNette)})</span>`, cls(w.margeNette), true)}
+    <tr><td colspan="2"><hr></td></tr>
+    ${line('Commandes · panier moyen', `${w.orders} · ${money(w.aov, 2)}`)}${line('R-ROI · CPA', `${xr(w.rRoi)} · ${money(w.cpa, 2)}`)}${line('Clics · impressions', `${num2(w.clicks)} · ${num2(w.impressions)}`)}</tbody></table>`;
+  const T = r.total;
+  v.innerHTML = `<div class="row"><label class="f" style="width:230px">Afficher<select id="wn">${[8, 12, 26, 52].map((k) => `<option value="${k}" ${k === n ? 'selected' : ''}>${k} dernières semaines</option>`).join('')}</select></label>
+      <span class="sp" style="flex:1"></span><button class="btn" id="wkCsv">⬇ Exporter en CSV</button></div>
+    <div class="card"><h3>Récap par semaine</h3><p class="sub">Semaines du lundi au dimanche. <b>Survole</b> une ligne pour voir le détail, <b>clique</b> dessus pour l'ouvrir. La semaine en cours est partielle.</p>
+    <div class="sc"><table><thead><tr><th>Semaine</th><th>Cmd</th><th>Vente</th><th>Pub</th><th>Produit</th><th>Charges fixes</th><th>Marge brute</th><th>Marge nette</th><th>Net %</th><th>R-ROI</th><th>CPA</th></tr></thead><tbody>
+    ${rows.map((w, i) => `<tr class="wk ${w.orders || w.ads ? '' : 'mut'}" data-i="${i}"><td class="tl">${lbl(w)}${w.partial ? ' <span class="pill">en cours</span>' : ''}</td><td>${w.orders}</td><td>${money(w.vente)}</td><td>${money(w.ads)}</td><td>${money(w.produit)}</td><td>${money(w.fixes)}</td>
+      <td class="${cls(w.margeBrute)}">${money(w.margeBrute)}</td><td class="${cls(w.margeNette)}">${money(w.margeNette)}</td><td>${pct(w.pctMargeNette)}</td><td>${xr(w.rRoi)}</td><td>${money(w.cpa, 2)}</td></tr>
+      <tr class="wkd" id="wkd${i}" hidden><td colspan="11"><div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start"><div style="min-width:300px;flex:1">${recap(w)}</div>
+        <button class="btn" data-open="${i}">Ouvrir cette semaine dans la Vue d'ensemble</button></div></td></tr>`).join('')}
+    <tr class="tot"><td class="tl">Total (${rows.length} semaines)</td><td>${T.orders}</td><td>${money(T.vente)}</td><td>${money(T.ads)}</td><td>${money(T.produit)}</td><td>${money(T.fixes)}</td><td class="${cls(T.margeBrute)}">${money(T.margeBrute)}</td><td class="${cls(T.margeNette)}">${money(T.margeNette)}</td><td>${pct(T.pctMargeNette)}</td><td>${xr(T.rRoi)}</td><td>${money(T.cpa, 2)}</td></tr>
+    </tbody></table></div></div>`;
+
+  $('#wn').onchange = (e) => { state.weeksN = Number(e.target.value); renderView(); };
+  // bulle de détail au survol (une seule, partagée)
+  let tip = $('#tip');
+  if (!tip) { tip = document.createElement('div'); tip.id = 'tip'; tip.className = 'tip'; document.body.appendChild(tip); }
+  const place = (e) => { const x = Math.min(e.clientX + 18, innerWidth - tip.offsetWidth - 12), y = Math.min(e.clientY + 18, innerHeight - tip.offsetHeight - 12); tip.style.left = Math.max(8, x) + 'px'; tip.style.top = Math.max(8, y) + 'px'; };
+  $$('tr.wk', v).forEach((tr) => {
+    const w = rows[+tr.dataset.i];
+    tr.addEventListener('mouseenter', (e) => { tip.innerHTML = `<b>Semaine du ${lbl(w)}</b>${w.partial ? ' <span class="pill">en cours</span>' : ''}${recap(w)}`; tip.style.display = 'block'; place(e); });
+    tr.addEventListener('mousemove', place);
+    tr.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+    tr.addEventListener('click', () => { tip.style.display = 'none'; const d = $('#wkd' + tr.dataset.i); d.hidden = !d.hidden; });
+  });
+  $$('[data-open]', v).forEach((b) => b.onclick = () => {
+    const w = rows[+b.dataset.open]; state.range = { from: w.from, to: w.until, preset: 'Personnalisé' }; saveRange(); state.view = 'overview'; render();
+  });
+  // export CSV (séparateur « ; », virgule décimale, accents conservés : s'ouvre directement dans Excel / Numbers)
+  $('#wkCsv').onclick = () => {
+    const head = ['Du', 'Au', 'Statut', 'Commandes', 'Vente TTC', 'Produit', 'Import', 'Publicité', 'Charges fixes', 'Frais paiement', 'Marge brute', 'TVA', 'Impôt', 'URSSAF', 'Marge nette', 'Marge nette %', 'R-ROI', 'C-ROI', 'CPA', 'Panier moyen', 'Clics', 'Impressions'];
+    const num = (x) => (x == null ? '' : String(x).replace('.', ','));
+    const lines = rows.map((w) => [w.from, w.until, w.partial ? 'en cours' : 'terminée', w.orders, w.vente, w.produit, w.importFees, w.ads, w.fixes, w.fees, w.margeBrute, w.tva, w.impot, w.social, w.margeNette, w.pctMargeNette, w.rRoi, w.cRoi, w.cpa, w.aov, w.clicks, w.impressions].map((x, k) => (k < 3 ? x : num(x))).join(';'));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + [head.join(';'), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    a.download = `recap-semaines-${s.name.replace(/[^\w-]+/g, '-')}-${iso(today())}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+  };
 };
 
 VIEWS.daily = async (v) => {
