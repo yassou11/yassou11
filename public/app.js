@@ -394,7 +394,7 @@ async function googleStep(step, s) {
     b.innerHTML = `<div class="perm"><div><i>✓</i><span>L'app n'envoie que des requêtes de <b>lecture</b> (coût, impressions, clics) et ne modifie jamais tes campagnes.</span></div>
       <div><i>✓</i><span>Pour une garantie technique totale, connecte un utilisateur Google Ads au rôle <b>« Lecture seule »</b> (Administration → Accès et sécurité).</span></div>
       <div><i>✓</i><span>Tu peux déconnecter à tout moment.</span></div></div>
-      ${ok ? '' : '<div class="warnbox">Le serveur n\'a pas encore les clés Google (jeton développeur + identifiants OAuth, voir le README). En attendant, saisis tes dépenses à la main dans « Suivi quotidien ».</div>'}
+      ${ok ? '' : '<div class="warnbox">Le serveur n\'a pas encore les identifiants Google (ID client + secret OAuth Google Cloud, voir le README). En attendant, saisis tes dépenses à la main dans « Suivi quotidien ».</div>'}
       <button class="gbtn" id="gAuth" ${ok ? '' : 'disabled'}>${GLOGO.replace('width="34" height="34"', 'width="18" height="18"')}Se connecter avec Google</button>
       <div class="note">ⓘ Tu es redirigé vers Google pour autoriser l'accès, puis ramené ici automatiquement. Aucun identifiant à copier.</div>`;
     $('#gAuth').onclick = () => { location.href = `/api/shops/${s.id}/google/connect`; };
