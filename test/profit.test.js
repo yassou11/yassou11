@@ -2,34 +2,67 @@ const test = require('node:test');
 const assert = require('node:assert');
 process.env.APP_SECRET = 'test';
 const { openDb } = require('../lib/db');
-const { monthlyReport } = require('../lib/profit');
+const { monthlyReport, dailyReport } = require('../lib/profit');
 
-test('calcule le profit mensuel', () => {
+// Reproduit les chiffres du tableur : VENTE 33,99 / ADS 36 / PRODUIT 16,47 / outils 52,20 / frais 2 % / TVA 20 % / IS 15 %
+test('récap mensuel identique au tableur', () => {
   const db = openDb(':memory:');
   db.prepare("INSERT INTO users (email,pw_hash) VALUES ('a@b.c','x')").run();
-  db.prepare("INSERT INTO shops (user_id,name,fee_pct,fee_fixed,shipping_cost,default_cogs_pct) VALUES (1,'S',3,0.5,4,50)").run();
-  const o = db.prepare("INSERT INTO orders VALUES (1,?,?,?,?,?,?)");
-  o.run('o1', '#1', '2026-10-05', 120, 100, 0);
-  o.run('o2', '#2', '2026-10-06', 60, 50, 0);
-  o.run('o3', '#3', '2026-10-07', 999, 999, 1); // annulée : ignorée
-  const i = db.prepare("INSERT INTO order_items VALUES (1,?,?,?,?,?,?)");
-  i.run('o1', 'A', 'A', 2, 50, 10);      // coût Shopify 10 → 20
-  i.run('o2', 'B', 'B', 1, 50, null);    // pas de coût → 50% de 50 = 25
-  db.prepare("INSERT INTO ad_spend VALUES (1,'2026-10-05','google',30,0,0,0)").run();
-  db.prepare("INSERT INTO expenses (shop_id,month,category,label,amount) VALUES (1,'2026-10','ads','Meta',20)").run();
-  db.prepare("INSERT INTO expenses (shop_id,month,category,label,amount) VALUES (1,'2026-10','other','Apps',10)").run();
-  db.prepare("INSERT INTO product_costs VALUES (1,'B',15)").run();       // surcharge → 15
+  db.prepare("INSERT INTO shops (user_id,name) VALUES (1,'S')").run();
+  db.prepare("INSERT INTO orders (shop_id,order_id,name,date,gross,revenue,cash,cancelled) VALUES (1,'o1','#1','2026-10-24',33.99,28.33,33.99,0)").run();
+  db.prepare("INSERT INTO order_items VALUES (1,'o1','A','A',1,33.99,16.47)").run();
+  db.prepare("INSERT INTO ad_spend (shop_id,date,source,cost) VALUES (1,'2026-10-23','google',36)").run();
+  const ex = db.prepare('INSERT INTO expenses (shop_id,month,category,label,amount,recurring) VALUES (1,?,?,?,?,?)');
+  ex.run('2026-10', 'tools', 'Wetrack', 44.1, 1);
+  ex.run('2026-10', 'tools', 'Google Workspace', 8.1, 1);
 
   const shop = db.prepare('SELECT * FROM shops WHERE id=1').get();
-  const { months } = monthlyReport(db, shop, '2026-10', '2026-10');
-  const m = months[0];
-  assert.equal(m.orders, 2);
-  assert.equal(m.revenue, 150);
-  assert.equal(m.cogs, 35);                   // 20 + 15
-  assert.equal(m.fees, 6.4);                  // 180*3% + 2*0.5
-  assert.equal(m.shipping, 8);
-  assert.equal(m.ads, 50);                    // 30 Google + 20 manuel
-  assert.equal(m.other, 10);
-  assert.equal(m.profit, 40.6);
-  assert.equal(m.roas, 3);
+  const { months } = monthlyReport(db, shop, '2026-10', '2026-11');
+  const oct = months.find((m) => m.month === '2026-10');
+  assert.equal(oct.vente, 33.99);
+  assert.equal(oct.ads, 36);
+  assert.equal(oct.produit, 16.47);
+  assert.equal(oct.fixes, 52.2);
+  assert.equal(oct.margeBrute, -71.36);
+  assert.equal(oct.tvaCollectee, 5.67);
+  assert.equal(oct.impot, 0);                 // perte : pas d'IS
+  assert.equal(oct.margeNette, -77.02);   // identique au tableur
+  assert.equal(oct.pctPub, 105.91);
+  assert.equal(oct.pctProduit, 48.46);
+  assert.equal(oct.pctFixes, 153.57);
+  assert.equal(oct.pctMargeBrute, -209.94);
+  // la charge récurrente continue en novembre, sans ventes
+  assert.equal(months.find((m) => m.month === '2026-11').fixes, 52.2);
+});
+
+test('impôt sur bénéfice et TVA déductible', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO users (email,pw_hash) VALUES ('a@b.c','x')").run();
+  db.prepare("INSERT INTO shops (user_id,name,fee_pct) VALUES (1,'S',0)").run();
+  db.prepare("INSERT INTO orders (shop_id,order_id,name,date,gross,revenue,cash,cancelled) VALUES (1,'o1','#1','2026-10-24',1200,1000,1200,0)").run();
+  db.prepare("INSERT INTO expenses (shop_id,month,category,label,amount) VALUES (1,'2026-10','vat','TVA ads',50)").run();
+  const shop = db.prepare('SELECT * FROM shops WHERE id=1').get();
+  const m = monthlyReport(db, shop, '2026-10', '2026-10').months[0];
+  assert.equal(m.tvaCollectee, 200);
+  assert.equal(m.tva, 150);
+  assert.equal(m.margeBrute, 1200);
+  assert.equal(m.impot, 157.5);               // 15 % × (1200 − 150)
+  assert.equal(m.margeNette, 892.5);
+});
+
+test('suivi quotidien : CPM, CTR, CPC, CPA, P/L, ROI', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO users (email,pw_hash) VALUES ('a@b.c','x')").run();
+  db.prepare("INSERT INTO shops (user_id,name) VALUES (1,'S')").run();
+  db.prepare("INSERT INTO ad_spend (shop_id,date,source,cost,clicks,impressions) VALUES (1,'2026-10-23','google',13.41,100,3180)").run();
+  db.prepare("INSERT INTO orders (shop_id,order_id,name,date,gross,revenue,cash,cancelled) VALUES (1,'o1','#1','2026-10-23',40.23,33,26.82,0)").run();
+  const shop = db.prepare('SELECT * FROM shops WHERE id=1').get();
+  const d = dailyReport(db, shop, '2026-10').days.find((x) => x.date === '2026-10-23');
+  assert.equal(d.cpm, 4.22);
+  assert.equal(d.ctr, 3.14);
+  assert.equal(d.cpc, 0.13);
+  assert.equal(d.cpa, 13.41);
+  assert.equal(d.pl, 13.41);                  // 26,82 encaissé − 13,41 de pub
+  assert.equal(d.rRoi, 3);
+  assert.equal(d.cRoi, 2);
 });

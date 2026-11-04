@@ -2,7 +2,7 @@ const express = require('express');
 const path = require('node:path');
 const { openDb } = require('./lib/db');
 const { encrypt, sign, hashPassword, verifyPassword } = require('./lib/crypto');
-const { monthlyReport } = require('./lib/profit');
+const { monthlyReport, dailyReport } = require('./lib/profit');
 const { syncShop } = require('./lib/sync');
 const { seedDemo } = require('./lib/demo');
 const gads = require('./lib/googleads');
@@ -81,7 +81,7 @@ function createApp(db) {
     shopifyDomain: s.shopify_domain, shopifyConnected: !!s.shopify_token,
     gadsCustomerId: s.gads_customer_id, gadsLoginCustomerId: s.gads_login_customer_id,
     gadsConnected: !!s.gads_refresh_token,
-    feePct: s.fee_pct, feeFixed: s.fee_fixed, shippingCost: s.shipping_cost, defaultCogsPct: s.default_cogs_pct,
+    feePct: s.fee_pct, feeFixed: s.fee_fixed, vatRate: s.vat_rate, taxRate: s.tax_rate, shippingCost: s.shipping_cost, defaultCogsPct: s.default_cogs_pct,
     lastSyncAt: s.last_sync_at, lastSyncError: s.last_sync_error,
   });
   const ownShop = (req, res, next) => {
@@ -107,7 +107,7 @@ function createApp(db) {
     const b = req.body || {}, sets = [], vals = [];
     const put = (col, v) => { sets.push(`${col}=?`); vals.push(v); };
     if (b.name !== undefined) { const n = String(b.name).trim().slice(0, 80); if (!n) return res.status(400).json({ error: 'Nom invalide' }); put('name', n); }
-    for (const [key, col, max] of [['feePct','fee_pct',100],['feeFixed','fee_fixed',1000],['shippingCost','shipping_cost',1000],['defaultCogsPct','default_cogs_pct',100]]) {
+    for (const [key, col, max] of [['feePct','fee_pct',100],['feeFixed','fee_fixed',1000],['shippingCost','shipping_cost',1000],['defaultCogsPct','default_cogs_pct',100],['vatRate','vat_rate',100],['taxRate','tax_rate',100]]) {
       if (b[key] !== undefined) { const n = num(b[key], 0, max); if (n === null) return res.status(400).json({ error: `${key} invalide` }); put(col, n); }
     }
     if (b.shopifyDomain !== undefined) {
@@ -166,16 +166,42 @@ function createApp(db) {
     res.json(monthlyReport(db, req.shop, from, to));
   });
 
+  // ---------- suivi quotidien ----------
+  app.get('/api/shops/:id/daily', auth, ownShop, (req, res) => {
+    const month = /^\d{4}-\d{2}$/.test(req.query.month) ? req.query.month : new Date().toISOString().slice(0, 7);
+    res.json(dailyReport(db, req.shop, month));
+  });
+  // Saisie manuelle d'un jour : pub hors Google (source 'manual') + note
+  app.put('/api/shops/:id/daily/:date', auth, ownShop, (req, res) => {
+    const date = req.params.date;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Date invalide' });
+    const b = req.body || {};
+    if (b.note !== undefined) {
+      const n = String(b.note).trim().slice(0, 300);
+      if (n) db.prepare('INSERT OR REPLACE INTO day_notes (shop_id,date,note) VALUES (?,?,?)').run(req.shop.id, date, n);
+      else db.prepare('DELETE FROM day_notes WHERE shop_id=? AND date=?').run(req.shop.id, date);
+    }
+    if (b.adspend !== undefined || b.impressions !== undefined || b.clicks !== undefined) {
+      const hasGoogle = db.prepare(`SELECT 1 FROM ad_spend WHERE shop_id=? AND date=? AND source='google'`).get(req.shop.id, date);
+      if (hasGoogle) return res.status(409).json({ error: 'Ce jour est rempli automatiquement par Google Ads' });
+      const cost = num(b.adspend ?? 0, 0, 1e9), imp = num(b.impressions ?? 0, 0, 1e12), clk = num(b.clicks ?? 0, 0, 1e12);
+      if (cost === null || imp === null || clk === null) return res.status(400).json({ error: 'Valeurs invalides' });
+      if (cost || imp || clk) db.prepare(`INSERT OR REPLACE INTO ad_spend (shop_id,date,source,cost,clicks,impressions) VALUES (?,?,'manual',?,?,?)`).run(req.shop.id, date, cost, Math.round(clk), Math.round(imp));
+      else db.prepare(`DELETE FROM ad_spend WHERE shop_id=? AND date=? AND source='manual'`).run(req.shop.id, date);
+    }
+    res.json({ ok: true });
+  });
+
   // ---------- dépenses manuelles ----------
   app.get('/api/shops/:id/expenses', auth, ownShop, (req, res) =>
-    res.json(db.prepare('SELECT id,month,category,label,amount FROM expenses WHERE shop_id=? ORDER BY month DESC, id DESC').all(req.shop.id)));
+    res.json(db.prepare('SELECT id,month,category,label,amount,recurring FROM expenses WHERE shop_id=? ORDER BY category, month DESC, id DESC').all(req.shop.id)));
   app.post('/api/shops/:id/expenses', auth, ownShop, (req, res) => {
-    const { month, category, label, amount } = req.body || {};
+    const { month, category, label, amount, recurring } = req.body || {};
     const a = num(amount, 0, 1e9);
-    if (!/^\d{4}-\d{2}$/.test(month) || !['ads', 'other'].includes(category) || !String(label || '').trim() || a === null)
+    if (!/^\d{4}-\d{2}$/.test(month) || !['ads', 'tools', 'apps', 'other', 'vat'].includes(category) || !String(label || '').trim() || a === null)
       return res.status(400).json({ error: 'Mois, catégorie, libellé et montant requis' });
-    db.prepare('INSERT INTO expenses (shop_id,month,category,label,amount) VALUES (?,?,?,?,?)')
-      .run(req.shop.id, month, category, String(label).trim().slice(0, 80), a);
+    db.prepare('INSERT INTO expenses (shop_id,month,category,label,amount,recurring) VALUES (?,?,?,?,?,?)')
+      .run(req.shop.id, month, category, String(label).trim().slice(0, 80), a, recurring && category !== 'ads' && category !== 'vat' ? 1 : 0);
     res.json({ ok: true });
   });
   app.delete('/api/shops/:id/expenses/:eid', auth, ownShop, (req, res) => {

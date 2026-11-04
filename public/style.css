@@ -28,3 +28,13 @@ label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute
 .bar i{width:100%;max-width:56px;border-radius:6px 6px 0 0;display:block;min-height:2px}
 .bar.neg i{border-radius:0 0 6px 6px}
 @media (max-width:600px){main{padding:10px}}
+
+.recap{display:grid;gap:10px}.rb{border:1px solid var(--line);border-radius:8px;padding:8px 10px;text-align:center}
+.rb small{display:block;color:var(--mute);font-size:12px;font-weight:600;letter-spacing:.03em}.rb b{font-size:16px}
+.rb.red small{background:#c0392b;color:#fff;margin:-8px -10px 6px;padding:4px;border-radius:7px 7px 0 0}
+.rb.green small{background:#6aa84f;color:#fff;margin:-8px -10px 6px;padding:4px;border-radius:7px 7px 0 0}
+.r2,.r3,.r4{display:grid;gap:10px}.r2{grid-template-columns:repeat(2,1fr)}.r3{grid-template-columns:repeat(3,1fr)}.r4{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+.big{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border:1px solid var(--line);border-radius:8px;padding:10px 16px}
+.big span{font-weight:700;font-size:16px}.big b{font-size:26px}
+input.mini{width:90px;text-align:right;padding:4px 6px}input.note{width:160px;padding:4px 6px}
+table.daily th{background:#000;color:#fff;font-weight:600}table.daily td:nth-child(n+4){background:rgba(128,128,128,.08)}

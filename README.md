@@ -25,9 +25,20 @@ Sans aucune clé, clique sur **Boutique démo** pour voir l'app avec des donnée
 
 Synchro manuelle (bouton) + automatique toutes les 6 h.
 
-**Profit = CA HT − coût produits − frais de paiement − livraison − pub − autres charges**
-Ordre de priorité du coût produit : surcharge manuelle (SKU) > coût Shopify > « % de coût par défaut » des Réglages.
-Frais de paiement et livraison sont des hypothèses par boutique (Réglages). Le ROAS seuil = CA / marge avant pub : en dessous, la pub te fait perdre de l'argent.
+## Métriques (identiques à ton tableur)
+
+**Suivi quotidien** (un mois à la fois) : Adspend, Impressions, CPM, Clics, CTR, CPC, Sales #, Sales, Cash collected, CPA, P/L, R-ROI, C-ROI, Notes.
+Adspend/impressions/clics viennent de Google Ads (sinon cases éditables), Sales #/Sales/Cash collected de Shopify (cash = encaissé − remboursé). P/L = cash − adspend ; R-ROI = sales / adspend ; C-ROI = cash / adspend.
+
+**Récap mensuel** (base TTC) :
+- VENTE = total payé par les clients (remboursements déduits, annulées exclues) · ADS · PRODUIT
+- **Marge brut = Vente − Ads − Produit − charges fixes (Outils + Applications) − frais de paiement (2 % par défaut)**
+- TVA collectée = Vente × t/(1+t) ; TVA = collectée − TVA déductible (saisie dans Dépenses)
+- Impôt = taux IS (15 % par défaut) × max(0, marge brut − TVA)
+- **Marge net = marge brut − TVA − impôt**
+- Ratios en % de la vente : coût pub, coût prod, coût app/outils, frais paiement, marge brut, coût TVA, coût IS, marge net.
+
+Coût produit : surcharge manuelle (SKU) > coût Shopify > « % par défaut » des Réglages. Les charges fixes peuvent être récurrentes (chaque mois depuis un mois donné).
 
 ## Connexions
 

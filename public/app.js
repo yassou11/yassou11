@@ -12,7 +12,9 @@ async function api(path, method = 'GET', body) {
 }
 const shop = () => state.shops.find((s) => s.id === state.shopId);
 const money = (n, d = 0) => n == null ? '–' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: shop()?.currency || 'EUR', maximumFractionDigits: d }).format(n);
-const pct = (n) => n == null ? '–' : n.toFixed(1).replace('.', ',') + ' %';
+const pct = (n) => n == null ? '–' : n.toFixed(2).replace('.', ',') + '%';
+const xr = (n) => n == null ? '–' : n.toFixed(2).replace('.', ',') + 'x';
+const num2 = (n) => n == null ? '–' : new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(n);
 const cls = (n) => n > 0 ? 'good' : n < 0 ? 'bad' : '';
 
 async function boot() {
@@ -55,32 +57,58 @@ function render() {
 }
 
 async function dashboard(v) {
-  const now = new Date(); const from = new Date(now.getFullYear(), now.getMonth() - state.range + 1, 1);
-  const f = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, '0')}`;
-  const r = await api(`/shops/${state.shopId}/report?from=${f}`);
-  const t = r.total, cur = r.months[0];
-  const max = Math.max(1, ...r.months.map((m) => Math.abs(m.profit)));
+  const month = state.month || (state.month = new Date().toISOString().slice(0, 7));
+  const from = new Date(); from.setMonth(from.getMonth() - state.range + 1);
+  const hf = from.toISOString().slice(0, 7);
+  const [rm, hist, daily] = await Promise.all([
+    api(`/shops/${state.shopId}/report?from=${month}&to=${month}`),
+    api(`/shops/${state.shopId}/report?from=${hf}`),
+    api(`/shops/${state.shopId}/daily?month=${month}`),
+  ]);
+  const m = rm.months[0] || rm.total, set = rm.settings;
+  const box = (l, val, c = '') => `<div class="rb ${c}"><small>${l}</small><b>${val}</b></div>`;
+  const big = (l, val, p) => `<div class="big"><span>${l}</span><b class="${cls(val)}">${money(val, 2)}</b><small>${pct(p)}</small></div>`;
+  const d = daily.days, T = daily.total;
+  const cell = (r, k, unit) => r.google || r.date === 'Total'
+    ? (unit ? money(r[k], 2) : num2(r[k]))
+    : `<input class="mini" type="number" step="${unit ? '0.01' : '1'}" min="0" data-day="${r.date}" data-k="${k}" value="${r[k] || ''}" placeholder="0">`;
   v.innerHTML = `
-  <div class="row"><label>Période<select id="rg">${[3, 6, 12].map((n) => `<option value="${n}" ${state.range === n ? 'selected' : ''}>${n} derniers mois</option>`).join('')}</select></label>
+  <div class="row"><label>Mois<input type="month" id="mo" value="${month}"></label>
     <button class="btn" id="sync">🔄 Synchroniser</button>
     <span class="mute" id="st">${shop().lastSyncAt ? 'Dernière synchro : ' + new Date(shop().lastSyncAt).toLocaleString('fr-FR') : shop().isDemo ? 'Données de démonstration' : 'Jamais synchronisé'}</span></div>
   ${shop().lastSyncError ? `<div class="err">⚠ ${esc(shop().lastSyncError)}</div>` : ''}
-  <div class="kpis">
-    <div class="kpi"><small>Profit net (période)</small><b class="${cls(t.profit)}">${money(t.profit)}</b></div>
-    <div class="kpi"><small>Chiffre d'affaires HT</small><b>${money(t.revenue)}</b></div>
-    <div class="kpi"><small>Dépenses pub</small><b>${money(t.ads)}</b></div>
-    <div class="kpi"><small>Marge nette</small><b class="${cls(t.margin)}">${pct(t.margin)}</b></div>
-    <div class="kpi"><small>ROAS (seuil de rentabilité ${t.breakEvenRoas ?? '–'})</small><b class="${t.roas != null && t.breakEvenRoas != null ? (t.roas >= t.breakEvenRoas ? 'good' : 'bad') : ''}">${t.roas ?? '–'}</b></div>
-    <div class="kpi"><small>Panier moyen · CPA</small><b>${money(t.aov, 2)} · ${money(t.cpa, 2)}</b></div></div>
-  <div class="card"><h2>Profit net par mois</h2><div class="bars">${[...r.months].reverse().map((m) => `
-    <div class="bar ${m.profit < 0 ? 'neg' : ''}" title="${m.month}: ${money(m.profit)}"><span>${money(m.profit)}</span>
-    <i style="height:${Math.abs(m.profit) / max * 110}px;background:var(--${m.profit < 0 ? 'bad' : 'good'})"></i><span>${m.month}</span></div>`).join('')}</div></div>
-  <div class="card"><h2>Détail mensuel</h2><div class="scroll"><table><thead><tr>
-    <th>Mois</th><th>Cmd</th><th>CA HT</th><th>Coût produits</th><th>Frais paiement</th><th>Livraison</th><th>Pub Google</th><th>Pub manuelle</th><th>Autres</th><th>Profit</th><th>Marge</th><th>ROAS</th><th>ROAS seuil</th></tr></thead><tbody>
-    ${[...r.months, r.total].map((m) => `<tr class="${m.month === 'Total' ? 'total' : ''}"><td>${m.month}</td><td>${m.orders}</td><td>${money(m.revenue)}</td><td>${money(m.cogs)}</td><td>${money(m.fees)}</td><td>${money(m.shipping)}</td><td>${money(m.adsGoogle)}</td><td>${money(m.adsManual)}</td><td>${money(m.other)}</td><td class="${cls(m.profit)}">${money(m.profit)}</td><td>${pct(m.margin)}</td><td>${m.roas ?? '–'}</td><td>${m.breakEvenRoas ?? '–'}</td></tr>`).join('')}
-    </tbody></table></div>
-    <p class="mute">Profit = CA HT − coût produits − frais de paiement − livraison − pub − autres charges. Commandes annulées exclues, remboursements déduits.${cur && cur.cogs === 0 && cur.orders ? ' <b class="bad">Aucun coût produit détecté : renseigne-les dans « Coûts produits » ou « Réglages ».</b>' : ''}</p></div>`;
+  <div class="card"><h2>Récap ${month}</h2><div class="recap">
+    <div class="r3">${box('ADS', money(m.ads, 2), 'red')}${box('PRODUIT', money(m.produit, 2), 'red')}${box('VENTE', money(m.vente, 2), 'green')}</div>
+    ${big('MARGE BRUT', m.margeBrute, m.pctMargeBrute)}
+    ${big('MARGE NET', m.margeNette, m.pctMargeNette)}
+    <div class="r2">${box('TVA', money(m.tva, 2))}${box('IMPÔT', money(m.impot, 2))}</div>
+    <div class="r4">${box('TAUX IS', set.taxRate + '%')}${box('TAUX TVA', set.vatRate + '%')}${box('TVA COLLECTÉE', money(m.tvaCollectee, 2))}${box('TVA DÉDUCTIBLE', money(m.tvaDeductible, 2))}</div>
+    <div class="r4">${box('COÛT PUB', pct(m.pctPub))}${box('COÛT PROD', pct(m.pctProduit))}${box('COÛT APP/OUTILS', pct(m.pctFixes))}${box('FRAIS PAIEMENT', pct(m.pctFees))}</div>
+    <div class="r4">${box('MARGE BRUT', pct(m.pctMargeBrute))}${box('COÛT TVA', pct(m.pctTva))}${box('COÛT IS', pct(m.pctImpot))}${box('MARGE NET', pct(m.pctMargeNette))}</div>
+    <div class="r4">${box('R-ROI (vente / pub)', xr(m.rRoi))}${box('C-ROI (cash / pub)', xr(m.cRoi))}${box('ROI seuil', xr(m.breakEvenRoi))}${box('CPA · Panier moyen', money(m.cpa, 2) + ' · ' + money(m.aov, 2))}</div>
+  </div>
+  <p class="mute">VENTE = total TTC payé par les clients (remboursements déduits, annulées exclues). Marge brut = Vente − Ads − Produit − charges fixes − frais de paiement. Marge net = marge brut − TVA − impôt.${m.produit === 0 && m.orders ? ' <b class="bad">Aucun coût produit : renseigne-les dans « Coûts produits ».</b>' : ''}</p></div>
+
+  <div class="card"><h2>Suivi quotidien</h2><div class="scroll"><table class="daily"><thead><tr>
+    <th>Date</th><th>Adspend</th><th>Impressions</th><th>CPM</th><th>Clics</th><th>CTR</th><th>CPC</th><th>Sales #</th><th>Sales</th><th>Cash collected</th><th>CPA</th><th>P/L</th><th>R-ROI</th><th>C-ROI</th><th>Notes</th></tr></thead><tbody>
+    ${[T, ...d].map((r) => `<tr class="${r.date === 'Total' ? 'total' : ''}"><td>${r.date === 'Total' ? 'Total' : new Date(r.date).toLocaleDateString('fr-FR', { timeZone: 'UTC' })}</td>
+    <td>${cell(r, 'adspend', true)}</td><td>${cell(r, 'impressions')}</td><td>${money(r.cpm, 2)}</td><td>${cell(r, 'clicks')}</td><td>${pct(r.ctr)}</td><td>${money(r.cpc, 2)}</td>
+    <td>${r.sales}</td><td>${r.salesAmount ? money(r.salesAmount, 2) : '–'}</td><td>${r.cash ? money(r.cash, 2) : '–'}</td><td>${money(r.cpa, 2)}</td>
+    <td class="${cls(r.pl)}">${money(r.pl, 2)}</td><td>${xr(r.rRoi)}</td><td>${xr(r.cRoi)}</td>
+    <td>${r.date === 'Total' ? '' : `<input class="note" data-day="${r.date}" data-k="note" value="${esc(r.note)}" placeholder="…">`}</td></tr>`).join('')}</tbody></table></div>
+    <p class="mute">Adspend / impressions / clics : automatiques si Google Ads est connecté ; sinon saisis-les (cases éditables). Cash collected = encaissé − remboursé (Shopify). P/L = cash collected − adspend. R-ROI = sales / adspend, C-ROI = cash / adspend.</p></div>
+
+  <div class="card"><h2>Historique</h2><div class="row"><label>Période<select id="rg">${[3, 6, 12].map((n) => `<option value="${n}" ${state.range === n ? 'selected' : ''}>${n} derniers mois</option>`).join('')}</select></label></div>
+    <div class="scroll"><table><thead><tr><th>Mois</th><th>Cmd</th><th>Vente</th><th>Ads</th><th>Produit</th><th>Charges fixes</th><th>Marge brut</th><th>TVA</th><th>Impôt</th><th>Marge net</th><th>Net %</th><th>R-ROI</th></tr></thead><tbody>
+    ${[...hist.months, hist.total].map((x) => `<tr class="${x.month === 'Total' ? 'total' : ''}"><td>${x.month}</td><td>${x.orders}</td><td>${money(x.vente)}</td><td>${money(x.ads)}</td><td>${money(x.produit)}</td><td>${money(x.fixes)}</td><td class="${cls(x.margeBrute)}">${money(x.margeBrute)}</td><td>${money(x.tva)}</td><td>${money(x.impot)}</td><td class="${cls(x.margeNette)}">${money(x.margeNette)}</td><td>${pct(x.pctMargeNette)}</td><td>${xr(x.rRoi)}</td></tr>`).join('')}
+    </tbody></table></div></div>`;
+  $('#mo').onchange = (e) => { if (e.target.value) { state.month = e.target.value; dashboard(v); } };
   $('#rg').onchange = (e) => { state.range = Number(e.target.value); dashboard(v); };
+  v.querySelectorAll('[data-day]').forEach((i) => i.onchange = async () => {
+    const body = i.dataset.k === 'note' ? { note: i.value }
+      : Object.fromEntries([...v.querySelectorAll(`[data-day="${i.dataset.day}"][data-k]:not(.note)`)].map((x) => [x.dataset.k, x.value || 0]));
+    try { await api(`/shops/${state.shopId}/daily/${i.dataset.day}`, 'PUT', body); dashboard(v); } catch (e) { alert(e.message); }
+  });
   $('#sync').onclick = async (e) => {
     e.target.disabled = true; $('#st').textContent = 'Synchronisation…';
     try { const x = await api(`/shops/${state.shopId}/sync`, 'POST', {}); state.shops = await api('/shops'); if (x.errors.length) alert(x.errors.join('\n')); } catch (er) { alert(er.message); }
@@ -88,21 +116,24 @@ async function dashboard(v) {
   };
 }
 
+const CATS = { tools: 'Outils', apps: 'Applications', other: 'Autres charges fixes', ads: 'Publicité hors Google Ads (mensuel)', vat: 'TVA déductible' };
 async function depenses(v) {
   const list = await api(`/shops/${state.shopId}/expenses`);
   const cm = new Date().toISOString().slice(0, 7);
-  v.innerHTML = `<div class="card"><h2>Ajouter une dépense du mois</h2>
-    <p class="mute">Pub Google Ads : récupérée automatiquement si tu connectes ton compte. Ici : Meta, TikTok, abonnements, outils, salaires…</p>
-    <form class="row" id="ef"><label>Mois<input type="month" name="month" value="${cm}" required></label>
-    <label>Type<select name="category"><option value="ads">Publicité (hors Google Ads sync)</option><option value="other">Autre charge</option></select></label>
-    <label>Libellé<input name="label" placeholder="Meta Ads, Klaviyo…" required></label>
-    <label>Montant<input name="amount" type="number" step="0.01" min="0" required></label><button class="btn">Ajouter</button></form>
-    <div class="err" id="ee"></div></div>
-    <div class="card scroll"><table><thead><tr><th>Mois</th><th>Type</th><th>Libellé</th><th>Montant</th><th></th></tr></thead><tbody>
-    ${list.map((e) => `<tr><td>${e.month}</td><td>${e.category === 'ads' ? 'Pub' : 'Autre'}</td><td style="text-align:left">${esc(e.label)}</td><td>${money(e.amount, 2)}</td><td><button class="btn sec" data-d="${e.id}">✕</button></td></tr>`).join('') || '<tr><td colspan=5 class="mute">Aucune dépense</td></tr>'}</tbody></table></div>`;
+  v.innerHTML = `<div class="card"><h2>Ajouter une charge</h2>
+    <p class="mute">Pub Google Ads : automatique. Ici : tes charges fixes (outils, applications), la pub hors Google (Meta, TikTok…) et la TVA déductible du mois.</p>
+    <form class="row" id="ef"><label>Catégorie<select name="category">${Object.entries(CATS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+    <label>Libellé<input name="label" placeholder="Klaviyo, Wetrack…" required></label>
+    <label>Montant<input name="amount" type="number" step="0.01" min="0" required></label>
+    <label>À partir du mois<input type="month" name="month" value="${cm}" required></label>
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="recurring" checked> chaque mois</label>
+    <button class="btn">Ajouter</button></form><div class="err" id="ee"></div></div>
+    ${Object.entries(CATS).map(([k, l]) => { const rows = list.filter((e) => e.category === k); if (!rows.length) return '';
+      return `<div class="card scroll"><h2>${l} <span class="mute">· ${money(rows.reduce((t, e) => t + e.amount, 0), 2)}</span></h2><table><tbody>
+      ${rows.map((e) => `<tr><td style="text-align:left">${esc(e.label)}</td><td class="mute">${e.recurring ? 'chaque mois depuis ' + e.month : e.month}</td><td>${money(e.amount, 2)}</td><td><button class="btn sec" data-d="${e.id}">✕</button></td></tr>`).join('')}</tbody></table></div>`; }).join('')}`;
   $('#ef').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target;
-    try { await api(`/shops/${state.shopId}/expenses`, 'POST', { month: f.month.value, category: f.category.value, label: f.label.value, amount: f.amount.value }); depenses(v); }
+    try { await api(`/shops/${state.shopId}/expenses`, 'POST', { month: f.month.value, category: f.category.value, label: f.label.value, amount: f.amount.value, recurring: f.recurring.checked }); depenses(v); }
     catch (er) { $('#ee').textContent = er.message; }
   };
   v.querySelectorAll('[data-d]').forEach((b) => b.onclick = async () => { await api(`/shops/${state.shopId}/expenses/${b.dataset.d}`, 'DELETE'); depenses(v); });
@@ -154,13 +185,15 @@ function reglages(v) {
     <div class="row"><label>Nom<input name="name" value="${esc(s.name)}"></label></div>
     <div class="row"><label>Frais de paiement (%)<input name="feePct" type="number" step="0.01" min="0" value="${s.feePct}"></label>
     <label>Frais fixes / commande<input name="feeFixed" type="number" step="0.01" min="0" value="${s.feeFixed}"></label>
-    <label>Coût livraison / commande<input name="shippingCost" type="number" step="0.01" min="0" value="${s.shippingCost}"></label>
+    <label>Livraison / commande (ajoutée au produit)<input name="shippingCost" type="number" step="0.01" min="0" value="${s.shippingCost}"></label>
+    <label>Taux TVA (%)<input name="vatRate" type="number" step="0.1" min="0" max="100" value="${s.vatRate}"></label>
+    <label>Taux IS (%)<input name="taxRate" type="number" step="0.1" min="0" max="100" value="${s.taxRate}"></label>
     <label>Coût produit par défaut (% du prix)<input name="defaultCogsPct" type="number" step="0.1" min="0" max="100" value="${s.defaultCogsPct}"></label></div>
     <button class="btn">Enregistrer</button></form></div>
     <div class="card"><button class="btn danger" id="del">Supprimer cette boutique</button></div>`;
   $('#rf').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target;
-    try { await api(`/shops/${s.id}`, 'PATCH', { name: f.name.value, feePct: f.feePct.value, feeFixed: f.feeFixed.value, shippingCost: f.shippingCost.value, defaultCogsPct: f.defaultCogsPct.value });
+    try { await api(`/shops/${s.id}`, 'PATCH', { name: f.name.value, feePct: f.feePct.value, feeFixed: f.feeFixed.value, shippingCost: f.shippingCost.value, defaultCogsPct: f.defaultCogsPct.value, vatRate: f.vatRate.value, taxRate: f.taxRate.value });
       state.shops = await api('/shops'); state.tab = 'dashboard'; render(); } catch (er) { alert(er.message); }
   };
   $('#del').onclick = async () => { if (confirm('Supprimer définitivement cette boutique et ses données ?')) { await api(`/shops/${s.id}`, 'DELETE'); boot(); } };
