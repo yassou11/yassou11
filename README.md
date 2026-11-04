@@ -24,7 +24,7 @@ Node ≥ 22.13 (SQLite intégré, aucune dépendance native). Le bouton « Essay
 
 ## Connexions
 
-**Shopify** (par boutique) : Admin → Paramètres → Applications → Développer des applications. Droits `read_orders` (+ `read_all_orders` au-delà de 60 jours), `read_products`, `read_inventory`. Coller le jeton `shpat_…`. Ces droits sont en lecture seule, garantis par Shopify.
+**Shopify** (par boutique) : depuis 2026 les applis se créent dans le **Dev Dashboard** (dev.shopify.com) : Créer une appli → Version avec les droits `read_orders` (+ `read_all_orders` au-delà de 60 jours), `read_products`, `read_inventory` → Release → Install app sur ta boutique → Settings : copier **Client ID** et **Client secret** dans l'onglet Connexions. L'app échange ces identifiants contre un jeton de 24 h, renouvelé à chaque synchro (client credentials grant) ; ça ne marche que si l'appli et la boutique sont dans la même organisation du Dev Dashboard. L'ancien jeton `shpat_…` reste accepté pour les anciennes applis. Ces droits sont en lecture seule, garantis par Shopify.
 
 **Google Ads** :
 1. Une fois pour toute l'app, dans `.env` : `GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`. Le jeton développeur doit être approuvé par Google (« accès de base ») pour fonctionner avec de vrais comptes ; avant, il ne marche qu'avec des comptes de test.

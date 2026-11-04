@@ -327,24 +327,41 @@ const GSTEPS = ['Autoriser', 'Compte', 'Historique', 'Terminé'];
 const GLOGO = '<svg width="34" height="34" viewBox="0 0 48 48"><path fill="#4285F4" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.1 1.4-4.9 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.4 42.6 14.5 48 24 48z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-2.9-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.1z"/><path fill="#EA4335" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.7 6c4.5-4.2 6.6-10.3 6.6-17.4z"/></svg>';
 VIEWS.connections = async (v) => {
   const s = shop();
+  const shMode = state.shMode || (s.shopifyConnected && !s.shopifyClientId ? 'legacy' : 'dev');
   const gstep = !s.gadsConnected ? 1 : !s.gadsCustomerId ? 2 : !s.gadsImported ? 3 : 4;
   v.innerHTML = `<div class="card cardgap" style="max-width:800px"><div style="display:flex;gap:10px;align-items:center;margin-bottom:6px"><h3 style="font-size:17px;margin:0">Shopify</h3>${s.shopifyConnected ? '<span class="pill g">connecté</span>' : ''}</div>
     <p class="sub">Ventes, remboursements, encaissements et coût d'achat. Accès en <b>lecture seule</b> (garanti par Shopify).</p>
-    <details class="how"><summary>Comment obtenir le jeton ?</summary><ol><li>Admin Shopify → Paramètres → Applications → <i>Développer des applications</i> → Créer une application</li>
-      <li>Droits Admin API : <code>read_orders</code> (+ <code>read_all_orders</code> au-delà de 60 jours), <code>read_products</code>, <code>read_inventory</code></li><li>Installer l'application, puis copier le <i>jeton d'accès Admin API</i> (shpat_…)</li></ol></details>
-    <form class="frow" id="sf"><label class="f">Domaine<input name="d" placeholder="ma-boutique.myshopify.com" value="${esc(s.shopifyDomain || '')}"></label>
-      <label class="f">Jeton Admin API<input name="t" type="password" autocomplete="off" placeholder="${s.shopifyConnected ? '•••• enregistré' : 'shpat_…'}"></label>
+    <div class="seg" id="shmode" style="margin-bottom:10px">${[['dev', 'Dev Dashboard (nouveau)'], ['legacy', 'Ancien jeton shpat_']].map(([k, l]) => `<button type="button" data-m="${k}" class="${shMode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${shMode === 'dev' ? `<details class="how" ${s.shopifyConnected ? '' : 'open'}><summary>Comment obtenir le Client ID et le Client secret ?</summary><ol>
+      <li>Va sur <b>dev.shopify.com</b> → <i>Applis</i> → <i>Créer une appli</i> → « Start from Dev Dashboard », donne-lui un nom</li>
+      <li>Dans la <i>Version</i> de l'appli, coche les droits : <code>read_orders</code>, <code>read_products</code>, <code>read_inventory</code> (+ <code>read_all_orders</code> pour plus de 60 jours), puis <b>Release</b></li>
+      <li>Sur la page de l'appli, clique <b>Install app</b> et choisis ta boutique</li>
+      <li>Onglet <i>Settings</i> : copie le <b>Client ID</b> et le <b>Client secret</b>. L'app s'occupe du reste (un jeton de 24 h est renouvelé automatiquement)</li></ol>
+      <p class="sub" style="margin-top:8px">⚠ L'appli et la boutique doivent être dans la même organisation du Dev Dashboard, sinon Shopify répond « shop_not_permitted ».</p></details>`
+    : `<details class="how"><summary>Comment obtenir le jeton ?</summary><ol><li>Réservé aux anciennes applis personnalisées déjà créées dans l'admin Shopify (Paramètres → Applications → Développer des applications)</li>
+      <li>Droits : <code>read_orders</code>, <code>read_products</code>, <code>read_inventory</code></li><li>Copier le jeton d'accès Admin API (shpat_…)</li></ol></details>`}
+    <form class="frow" id="sf"><label class="f">Domaine (.myshopify.com)<input name="d" placeholder="ma-boutique.myshopify.com" value="${esc(s.shopifyDomain || '')}"></label>
+      ${shMode === 'dev'
+        ? `<label class="f">Client ID<input name="cid" autocomplete="off" value="${esc(s.shopifyClientId || '')}"></label><label class="f">Client secret<input name="cs" type="password" autocomplete="off" placeholder="${s.shopifyConnected ? '•••• enregistré' : ''}"></label>`
+        : `<label class="f">Jeton Admin API<input name="t" type="password" autocomplete="off" placeholder="${s.shopifyConnected ? '•••• enregistré' : 'shpat_…'}"></label>`}
       <button class="btn pri">Enregistrer et importer</button>${s.shopifyConnected ? '<button type="button" class="btn ghost" id="sd">Déconnecter</button>' : ''}</form><div class="err" id="se"></div></div>
     <div class="card" style="max-width:800px"><div style="display:flex;gap:12px;align-items:center;margin-bottom:6px">${GLOGO}<div><h3 style="font-size:17px;margin:0">Google Ads ${gstep === 4 ? '<span class="pill g">connecté</span>' : ''}</h3><p class="sub" style="margin:0">Dépenses, impressions et clics jour par jour</p></div></div>
       <div class="stepper">${GSTEPS.map((l, i) => `<div class="s ${i + 1 === gstep ? 'on' : i + 1 < gstep ? 'ok' : ''}"><i>${i + 1 < gstep ? '✓' : i + 1}</i>${l}</div>`).join('<div class="ln"></div>')}</div>
       <div id="gbody"></div></div>`;
+  $$('#shmode button').forEach((x) => x.onclick = () => { state.shMode = x.dataset.m; renderView(); });
   $('#sf').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target; $('#se').textContent = '';
+    const body = { shopifyDomain: f.d.value };
+    if (shMode === 'dev') {
+      if (!f.cid.value || (!f.cs.value && !s.shopifyConnected)) { $('#se').textContent = 'Renseigne le Client ID et le Client secret.'; return; }
+      body.shopifyClientId = f.cid.value; if (f.cs.value) body.shopifyClientSecret = f.cs.value;
+    } else if (f.t.value) body.shopifyToken = f.t.value;
+    const btn = f.querySelector('.pri'); btn.disabled = true; btn.textContent = 'Import en cours…';
     try {
-      await api(`/shops/${s.id}`, 'PATCH', { shopifyDomain: f.d.value, ...(f.t.value ? { shopifyToken: f.t.value } : {}) });
+      await api(`/shops/${s.id}`, 'PATCH', body);
       const x = await api(`/shops/${s.id}/sync`, 'POST', { days: 180 }); state.shops = await api('/shops');
-      if (x.errors.length) { $('#se').textContent = x.errors.join(' · '); } else { state.view = 'overview'; render(); }
-    } catch (er) { $('#se').textContent = er.message; }
+      if (x.errors.length) { $('#se').textContent = x.errors.join(' · '); btn.disabled = false; btn.textContent = 'Réessayer'; } else { state.view = 'overview'; render(); }
+    } catch (er) { $('#se').textContent = er.message; btn.disabled = false; btn.textContent = 'Réessayer'; }
   };
   $('#sd')?.addEventListener('click', async () => { await api(`/shops/${s.id}`, 'PATCH', { disconnectShopify: true }); state.shops = await api('/shops'); renderView(); });
   googleStep(gstep, s);

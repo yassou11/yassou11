@@ -78,7 +78,8 @@ function createApp(db) {
   // ---------- boutiques ----------
   const publicShop = (s) => ({
     id: s.id, name: s.name, currency: s.currency, isDemo: !!s.is_demo,
-    shopifyDomain: s.shopify_domain, shopifyConnected: !!s.shopify_token,
+    shopifyDomain: s.shopify_domain, shopifyConnected: !!(s.shopify_token || (s.shopify_client_id && s.shopify_client_secret)),
+    shopifyClientId: s.shopify_client_id,
     gadsCustomerId: s.gads_customer_id, gadsLoginCustomerId: s.gads_login_customer_id,
     gadsConnected: !!s.gads_refresh_token, gadsImported: !!s.gads_imported,
     feePct: s.fee_pct, feeFixed: s.fee_fixed, vatRate: s.vat_rate, taxRate: s.tax_rate, shippingCost: s.shipping_cost, defaultCogsPct: s.default_cogs_pct,
@@ -115,8 +116,14 @@ function createApp(db) {
       if (d && !DOMAIN_RE.test(d)) return res.status(400).json({ error: 'Domaine attendu : ma-boutique.myshopify.com' });
       put('shopify_domain', d || null);
     }
-    if (b.shopifyToken) put('shopify_token', encrypt(String(b.shopifyToken).trim()));
-    if (b.disconnectShopify) { put('shopify_domain', null); put('shopify_token', null); }
+    if (b.shopifyToken) { put('shopify_token', encrypt(String(b.shopifyToken).trim())); put('shopify_client_id', null); put('shopify_client_secret', null); }
+    if (b.shopifyClientId !== undefined || b.shopifyClientSecret) {
+      const id = String(b.shopifyClientId ?? req.shop.shopify_client_id ?? '').trim();
+      if (!/^[\w-]{8,100}$/.test(id)) return res.status(400).json({ error: 'Client ID invalide' });
+      put('shopify_client_id', id);
+      if (b.shopifyClientSecret) { put('shopify_client_secret', encrypt(String(b.shopifyClientSecret).trim())); put('shopify_token', null); }
+    }
+    if (b.disconnectShopify) { put('shopify_domain', null); put('shopify_token', null); put('shopify_client_id', null); put('shopify_client_secret', null); }
     if (b.gadsCustomerId !== undefined) {
       const c = String(b.gadsCustomerId).replace(/\D/g, '');
       if (c && c.length !== 10) return res.status(400).json({ error: 'ID Google Ads : 10 chiffres' });
