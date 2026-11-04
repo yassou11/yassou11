@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette Shop Profit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f5f6f8;--panel:#fff;--ink:#0f172a;--mute:#64748b;--line:#e6e9ef;--soft:#f1f3f7;--brand:#4338ca;--brand-soft:#eef0ff;--good:#0a9f6e;--good-soft:#e6f7f0;--bad:#dc3d43;--bad-soft:#fdeceb;--warn:#b7791f;--shadow:0 1px 2px rgba(15,23,42,.05),0 8px 24px rgba(15,23,42,.06)}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0e14;--panel:#141922;--ink:#e8ebf2;--mute:#8d97a8;--line:#232a36;--soft:#1b212c;--brand:#8b93ff;--brand-soft:#1d2142;--good:#34d399;--good-soft:#0f2a22;--bad:#f87171;--bad-soft:#331a1c;--warn:#fbbf24;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35)}}
+*{box-sizing:border-box}html,body{margin:0}body{font:14px/1.5 Inter,system-ui,sans-serif;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+.proto{position:sticky;top:0;z-index:50;display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;padding:8px 12px;background:#0f172a;color:#cbd5e1;font-size:12.5px}
+.proto b{color:#fff;margin-right:6px}.proto button{background:#1e293b;border:1px solid #334155;border-radius:99px;padding:5px 12px;color:#e2e8f0}.proto button.on{background:#fff;color:#0f172a;border-color:#fff}
+.app{display:grid;grid-template-columns:248px 1fr;min-height:calc(100vh - 41px)}
+@media(max-width:860px){.app{grid-template-columns:1fr}.side{display:none}}
+.side{background:var(--panel);border-right:1px solid var(--line);padding:18px 14px;display:flex;flex-direction:column;gap:18px;position:sticky;top:41px;height:calc(100vh - 41px)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;padding:0 6px}
+.logo i{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#4338ca,#0a9f6e);display:grid;place-items:center;color:#fff;font-style:normal;font-size:15px}
+.shopsw{display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+.shopsw .av{width:28px;height:28px;border-radius:8px;background:var(--brand-soft);color:var(--brand);display:grid;place-items:center;font-weight:700;font-size:12px}
+.shopsw small{display:block;color:var(--mute);font-size:11.5px;line-height:1.2}.shopsw .nm{flex:1;font-weight:600;line-height:1.2;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+nav.menu{display:flex;flex-direction:column;gap:2px}
+nav.menu a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;color:var(--mute);text-decoration:none;font-weight:500}
+nav.menu a.on{background:var(--brand-soft);color:var(--brand)}nav.menu a:hover{background:var(--soft)}
+nav.menu .ic{width:18px;text-align:center}
+.side .foot{margin-top:auto;font-size:12px;color:var(--mute);padding:0 6px}
+main{padding:22px 28px 60px;max-width:1180px;width:100%}
+@media(max-width:600px){main{padding:16px}}
+.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+.top h1{font-size:22px;margin:0;letter-spacing:-.01em}.top .sp{flex:1}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:8px 14px;font-weight:500;display:inline-flex;gap:8px;align-items:center}
+.btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}.btn.ghost{background:none}
+.btn:hover{filter:brightness(.97)}
+.dr{position:relative}
+.drbtn{min-width:240px;justify-content:space-between;box-shadow:var(--shadow)}
+.pop{position:absolute;right:0;top:calc(100% + 8px);z-index:30;background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 20px 60px rgba(15,23,42,.25);display:none;width:min(760px,92vw)}
+.pop.open{display:block}
+.pop .body{display:grid;grid-template-columns:170px 1fr}
+@media(max-width:700px){.pop .body{grid-template-columns:1fr}.pop{position:fixed;left:4vw;right:4vw;top:90px;width:auto}}
+.presets{border-right:1px solid var(--line);padding:10px;display:flex;flex-direction:column;gap:2px}
+@media(max-width:700px){.presets{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}}
+.presets button{text-align:left;background:none;border:0;border-radius:8px;padding:7px 10px;color:var(--mute);font-weight:500}
+.presets button:hover{background:var(--soft)}.presets button.on{background:var(--brand-soft);color:var(--brand)}
+.cals{padding:14px 16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;position:relative}
+@media(max-width:700px){.cals{grid-template-columns:1fr}.cals .m:nth-child(2){display:none}}
+.cal h4{margin:0 0 8px;text-align:center;font-size:13.5px;text-transform:capitalize}
+.nav{position:absolute;top:12px;background:none;border:0;border-radius:8px;width:28px;height:28px;color:var(--mute)}.nav:hover{background:var(--soft)}.nav:disabled{opacity:.3;cursor:default}
+.nav.l{left:14px}.nav.r{right:14px}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);row-gap:2px;text-align:center}
+.grid .dow{font-size:11px;color:var(--mute);padding:4px 0;font-weight:600}
+.grid .d{border:0;background:none;height:34px;font-size:13px;position:relative;border-radius:0;padding:0;min-width:0}
+.grid .d span{display:grid;place-items:center;width:32px;height:32px;margin:auto;border-radius:99px;position:relative;z-index:1}
+.grid .d.in{background:var(--brand-soft)}.grid .d.start{background:linear-gradient(90deg,transparent 50%,var(--brand-soft) 50%)}.grid .d.end{background:linear-gradient(90deg,var(--brand-soft) 50%,transparent 50%)}
+.grid .d.start.end{background:none}
+.grid .d.start span,.grid .d.end span{background:var(--brand);color:#fff;font-weight:600}
+.grid .d.today span{box-shadow:inset 0 0 0 1.5px var(--brand)}.grid .d.start.today span,.grid .d.end.today span{box-shadow:none}
+.grid .d:disabled{color:var(--mute);opacity:.35;cursor:default}.grid .d:not(:disabled):not(.start):not(.end):hover span{background:var(--soft)}
+.popfoot{display:flex;align-items:center;gap:10px;padding:12px 16px;border-top:1px solid var(--line);flex-wrap:wrap}
+.popfoot .lbl{flex:1;color:var(--mute);font-size:13px}.popfoot .lbl b{color:var(--ink)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:var(--shadow)}
+.card h3{margin:0 0 4px;font-size:14px}.card .sub{color:var(--mute);font-size:12.5px;margin:0 0 14px}
+.kpi small{color:var(--mute);font-weight:500;display:flex;gap:6px;align-items:center}.kpi .v{font-size:27px;font-weight:700;letter-spacing:-.02em;margin:4px 0 6px}
+.chip{display:inline-flex;align-items:center;gap:4px;border-radius:99px;padding:2px 8px;font-size:12px;font-weight:600}
+.chip.g{background:var(--good-soft);color:var(--good)}.chip.b{background:var(--bad-soft);color:var(--bad)}.chip.n{background:var(--soft);color:var(--mute)}
+.two{display:grid;grid-template-columns:1.5fr 1fr;gap:14px;margin-bottom:18px}@media(max-width:900px){.two{grid-template-columns:1fr}}
+.wf{display:flex;flex-direction:column;gap:9px}.wf .r{display:grid;grid-template-columns:130px 1fr 92px;align-items:center;gap:10px;font-size:13px}
+.wf .bar{height:10px;border-radius:99px;background:var(--soft);overflow:hidden}.wf .bar i{display:block;height:100%;border-radius:99px}
+.wf .r b{text-align:right;font-variant-numeric:tabular-nums}.wf .tot{border-top:1px dashed var(--line);padding-top:9px;font-weight:700}
+.ratios{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ratios div{background:var(--soft);border-radius:12px;padding:10px 12px}.ratios small{color:var(--mute);display:block;font-size:11.5px;font-weight:500}.ratios b{font-size:17px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13px}th{font-size:11.5px;color:var(--mute);font-weight:600;text-align:right;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;text-transform:uppercase;letter-spacing:.03em}
+td{padding:9px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child{text-align:left}
+.sc{overflow-x:auto}.pos{color:var(--good);font-weight:600}.neg{color:var(--bad);font-weight:600}.mut{color:var(--mute)}
+.badge-ex{display:inline-flex;gap:6px;align-items:center;font-size:12px;color:var(--warn);background:#fef6e0;border:1px solid #f3dfa2;border-radius:99px;padding:3px 10px}
+@media(prefers-color-scheme:dark){.badge-ex{background:#2d2410;border-color:#4a3a14}}
+/* onboarding + connect */
+.hero{display:flex;gap:18px;align-items:center;flex-wrap:wrap;background:linear-gradient(135deg,var(--brand-soft),var(--good-soft));border:1px solid var(--line);border-radius:18px;padding:22px;margin-bottom:18px}
+.hero h2{margin:0 0 4px;font-size:20px}.hero p{margin:0;color:var(--mute);max-width:520px}.hero .sp{flex:1}
+.steps{display:grid;gap:12px}
+.step{display:grid;grid-template-columns:36px 1fr auto;gap:14px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.step .n{width:36px;height:36px;border-radius:99px;display:grid;place-items:center;font-weight:700;background:var(--soft);color:var(--mute)}
+.step.done .n{background:var(--good-soft);color:var(--good)}.step.cur{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}.step.cur .n{background:var(--brand);color:#fff}
+.step h4{margin:0;font-size:14.5px}.step p{margin:2px 0 0;color:var(--mute);font-size:13px}
+.empty{display:grid;place-items:center;text-align:center;color:var(--mute);padding:26px 10px}
+.empty b{color:var(--ink);font-size:15px;display:block;margin-bottom:2px}
+.gbtn{display:inline-flex;align-items:center;gap:10px;background:#fff;color:#1f2937;border:1px solid #dadce0;border-radius:10px;padding:10px 16px;font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.gbtn svg{width:18px;height:18px}
+.stepper{display:flex;gap:6px;align-items:center;margin:0 0 18px;flex-wrap:wrap}
+.stepper .s{display:flex;align-items:center;gap:8px;color:var(--mute);font-weight:500}
+.stepper .s i{font-style:normal;width:24px;height:24px;border-radius:99px;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--soft)}
+.stepper .s.on{color:var(--ink)}.stepper .s.on i{background:var(--brand);color:#fff}.stepper .s.ok i{background:var(--good);color:#fff}
+.stepper .ln{width:28px;height:2px;background:var(--line)}
+.acc{display:flex;gap:12px;align-items:center;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);cursor:pointer}
+.acc:hover{background:var(--soft)}.acc.sel{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+.acc .rd{width:18px;height:18px;border-radius:99px;border:2px solid var(--line);display:grid;place-items:center}.acc.sel .rd{border-color:var(--brand)}.acc.sel .rd::after{content:"";width:8px;height:8px;border-radius:99px;background:var(--brand)}
+.acc small{color:var(--mute);display:block}.acc .sp{flex:1}
+.perm{display:grid;gap:8px;margin:12px 0}.perm div{display:flex;gap:10px;font-size:13px;align-items:flex-start}.perm i{font-style:normal;color:var(--good);font-weight:700}
+.pane{display:none}.pane.on{display:block}
+.seg{display:inline-flex;background:var(--soft);border-radius:10px;padding:3px}.seg button{border:0;background:none;padding:6px 14px;border-radius:8px;font-weight:500;color:var(--mute)}.seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.note{display:flex;gap:10px;background:var(--soft);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--mute);margin-top:12px}
+.status{display:flex;gap:10px;align-items:center;padding:14px;border-radius:14px;background:var(--good-soft);color:var(--good);font-weight:600}
+</style>
+</head>
+<body>
+<div class="proto"><b>Maquette</b>
+  <button data-s="empty" class="on">① Premier démarrage (vide)</button>
+  <button data-s="dash">② Tableau de bord + calendrier</button>
+  <button data-s="gads">③ Connexion Google Ads</button>
+  <span style="opacity:.7;margin-left:8px">Rien n'est pré-rempli : les chiffres de l'écran ② sont des exemples de maquette uniquement.</span></div>
+
+<div class="app">
+  <aside class="side">
+    <div class="logo"><i>◈</i> Shop Profit</div>
+    <div class="shopsw"><div class="av" id="shAv">M</div><span class="nm" id="shName">Ma boutique<small id="shSub">Aucune source connectée</small></span><span class="mut">⌄</span></div>
+    <nav class="menu">
+      <a class="on" href="#" data-go="dash"><span class="ic">▦</span>Vue d'ensemble</a>
+      <a href="#" data-go="dash"><span class="ic">▤</span>Suivi quotidien</a>
+      <a href="#"><span class="ic">€</span>Dépenses</a>
+      <a href="#"><span class="ic">◧</span>Produits</a>
+      <a href="#" data-go="gads"><span class="ic">⇄</span>Connexions</a>
+      <a href="#"><span class="ic">⚙</span>Réglages</a>
+    </nav>
+    <div class="foot">yasmine@exemple.com</div>
+  </aside>
+
+  <main>
+  <!-- ① VIDE -->
+  <section class="pane on" id="p-empty">
+    <div class="top"><h1>Bienvenue 👋</h1><span class="sp"></span></div>
+    <div class="hero"><div><h2>Branchons ta première boutique</h2><p>Aucune donnée n'est inventée ni imposée : l'app reste vide jusqu'à ce que tu connectes tes sources ou que tu saisisses toi-même tes chiffres. Tout est modifiable ensuite.</p></div><span class="sp"></span><button class="btn ghost">Essayer avec une boutique démo</button></div>
+    <div class="steps">
+      <div class="step done"><div class="n">✓</div><div><h4>Boutique créée</h4><p>« Ma boutique » · devise à choisir dans Réglages</p></div><button class="btn ghost">Renommer</button></div>
+      <div class="step cur"><div class="n">2</div><div><h4>Connecter Shopify</h4><p>Ventes, remboursements et coût d'achat arrivent automatiquement.</p></div><button class="btn pri">Connecter</button></div>
+      <div class="step"><div class="n">3</div><div><h4>Connecter Google Ads</h4><p>Dépenses, impressions et clics jour par jour, en lecture seule.</p></div><button class="btn" data-go="gads">Connecter</button></div>
+      <div class="step"><div class="n">4</div><div><h4>Ajouter tes charges <span class="chip n">optionnel</span></h4><p>Outils, applications, TVA déductible… ou laisse vide.</p></div><button class="btn ghost">Plus tard</button></div>
+    </div>
+    <div class="kpis" style="margin-top:18px">
+      <div class="card kpi"><small>Vente</small><div class="v mut">—</div><span class="chip n">Pas de données</span></div>
+      <div class="card kpi"><small>Dépenses pub</small><div class="v mut">—</div><span class="chip n">Pas de données</span></div>
+      <div class="card kpi"><small>Marge brute</small><div class="v mut">—</div><span class="chip n">Pas de données</span></div>
+      <div class="card kpi"><small>Marge nette</small><div class="v mut">—</div><span class="chip n">Pas de données</span></div>
+    </div>
+  </section>
+
+  <!-- ② DASH -->
+  <section class="pane" id="p-dash">
+    <div class="top"><h1>Vue d'ensemble</h1><span class="badge-ex">● Chiffres d'exemple (maquette)</span><span class="sp"></span>
+      <div class="dr"><button class="btn drbtn" id="drBtn"><span>📅 <b id="drLabel">1 – 4 nov. 2026</b></span><span class="mut" id="drDays">4 jours ⌄</span></button>
+        <div class="pop" id="pop">
+          <div class="body"><div class="presets" id="presets"></div>
+          <div class="cals" id="cals"></div></div>
+          <div class="popfoot"><div class="lbl" id="popLbl"></div><button class="btn ghost" id="popCancel">Annuler</button><button class="btn pri" id="popApply">Appliquer</button></div>
+        </div></div>
+    </div>
+    <div class="kpis">
+      <div class="card kpi"><small>Vente TTC</small><div class="v">12 480 €</div><span class="chip g">▲ 12 % vs période préc.</span></div>
+      <div class="card kpi"><small>Dépenses pub</small><div class="v">3 120 €</div><span class="chip b">▲ 18 %</span></div>
+      <div class="card kpi"><small>Marge brute</small><div class="v">2 940 €</div><span class="chip g">23,6 % de la vente</span></div>
+      <div class="card kpi"><small>Marge nette</small><div class="v pos">1 905 €</div><span class="chip g">15,3 % de la vente</span></div>
+    </div>
+    <div class="two">
+      <div class="card"><h3>De la vente à la marge nette</h3><p class="sub">Où part chaque euro encaissé</p>
+        <div class="wf">
+          <div class="r"><span>Vente</span><div class="bar"><i style="width:100%;background:var(--good)"></i></div><b>12 480 €</b></div>
+          <div class="r"><span>− Produit</span><div class="bar"><i style="width:48%;background:#f59e0b"></i></div><b>6 050 €</b></div>
+          <div class="r"><span>− Publicité</span><div class="bar"><i style="width:25%;background:var(--bad)"></i></div><b>3 120 €</b></div>
+          <div class="r"><span>− Charges fixes</span><div class="bar"><i style="width:3%;background:#8b5cf6"></i></div><b>150 €</b></div>
+          <div class="r"><span>− Frais paiement</span><div class="bar"><i style="width:2%;background:#64748b"></i></div><b>250 €</b></div>
+          <div class="r tot"><span>= Marge brute</span><div class="bar"><i style="width:23.6%;background:var(--brand)"></i></div><b>2 910 €</b></div>
+          <div class="r"><span>− TVA · Impôt</span><div class="bar"><i style="width:8%;background:#94a3b8"></i></div><b>1 005 €</b></div>
+          <div class="r tot"><span>= Marge nette</span><div class="bar"><i style="width:15.3%;background:var(--good)"></i></div><b class="pos">1 905 €</b></div>
+        </div></div>
+      <div class="card"><h3>Ratios clés</h3><p class="sub">Calculés sur la période choisie</p>
+        <div class="ratios"><div><small>R-ROI (vente / pub)</small><b>4,00x</b></div><div><small>C-ROI (cash / pub)</small><b>3,62x</b></div><div><small>CPA</small><b>12,50 €</b></div><div><small>Panier moyen</small><b>49,90 €</b></div><div><small>Coût pub</small><b>25,00 %</b></div><div><small>Coût produit</small><b>48,48 %</b></div></div>
+      </div>
+    </div>
+    <div class="card"><h3>Suivi quotidien</h3><p class="sub">Clique sur une ligne pour ajouter une note · les cases vides = rien de saisi</p>
+      <div class="sc"><table><thead><tr><th>Date</th><th>Adspend</th><th>Impr.</th><th>CPM</th><th>Clics</th><th>CTR</th><th>CPC</th><th>Sales #</th><th>Sales</th><th>Cash</th><th>CPA</th><th>P/L</th><th>R-ROI</th><th>Note</th></tr></thead><tbody>
+        <tr><td>04/11</td><td>77,47 €</td><td>2 169</td><td>35,72 €</td><td>70</td><td>3,23 %</td><td>1,11 €</td><td>6</td><td>542,90 €</td><td>448,30 €</td><td>12,91 €</td><td class="pos">370,83 €</td><td>7,01x</td><td class="mut">+ ajouter</td></tr>
+        <tr><td>03/11</td><td>53,08 €</td><td>1 486</td><td>35,72 €</td><td>48</td><td>3,23 %</td><td>1,11 €</td><td>5</td><td>338,70 €</td><td>214,00 €</td><td>10,62 €</td><td class="pos">160,92 €</td><td>6,38x</td><td>Promo story</td></tr>
+        <tr><td>02/11</td><td>41,17 €</td><td>1 153</td><td>35,71 €</td><td>37</td><td>3,21 %</td><td>1,11 €</td><td>0</td><td class="mut">—</td><td class="mut">—</td><td class="mut">—</td><td class="neg">−41,17 €</td><td>0,00x</td><td class="mut">+ ajouter</td></tr>
+      </tbody></table></div></div>
+  </section>
+
+  <!-- ③ GOOGLE ADS -->
+  <section class="pane" id="p-gads">
+    <div class="top"><h1>Connexions</h1><span class="sp"></span></div>
+    <div class="card" style="max-width:780px">
+      <div style="display:flex;gap:12px;align-items:center;margin-bottom:6px"><svg width="34" height="34" viewBox="0 0 48 48"><path fill="#4285F4" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.1 1.4-4.9 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.4 42.6 14.5 48 24 48z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-2.9-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.1z"/><path fill="#EA4335" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.7 6c4.5-4.2 6.6-10.3 6.6-17.4z"/></svg>
+        <div><h3 style="font-size:17px">Google Ads</h3><p class="sub" style="margin:0">Importe tes dépenses, impressions et clics — lecture seule</p></div></div>
+      <div class="stepper" id="gStepper"></div>
+
+      <div class="gp" id="g1"><div class="perm"><div><i>✓</i><span>Lecture seule : l'app ne peut <b>rien modifier</b> dans tes campagnes</span></div><div><i>✓</i><span>On récupère uniquement : coût, impressions, clics, valeur de conversion</span></div><div><i>✓</i><span>Tu peux déconnecter à tout moment, et tout effacer</span></div></div>
+        <button class="gbtn" id="gAuth"><svg viewBox="0 0 48 48"><path fill="#4285F4" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.1 1.4-4.9 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.4 42.6 14.5 48 24 48z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-2.9-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.1z"/><path fill="#EA4335" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.7 6c4.5-4.2 6.6-10.3 6.6-17.4z"/></svg>Se connecter avec Google</button>
+        <div class="note">ⓘ Tu seras redirigé vers Google pour autoriser l'accès, puis ramené ici automatiquement. Plus besoin de copier d'identifiants.</div></div>
+
+      <div class="gp" id="g2" style="display:none"><p class="mut" style="margin-top:0">Compte Google connecté : <b style="color:var(--ink)">yasmine@exemple.com</b> · choisis le compte publicitaire de <b style="color:var(--ink)">cette boutique</b> :</p>
+        <div style="display:grid;gap:8px" id="accList"></div>
+        <div style="display:flex;gap:8px;margin-top:14px"><button class="btn ghost" id="g2back">Retour</button><span class="sp" style="flex:1"></span><button class="btn pri" id="g2next" disabled>Continuer</button></div></div>
+
+      <div class="gp" id="g3" style="display:none"><p style="margin-top:0">Quelle période d'historique importer ?</p>
+        <div class="seg" id="seg"><button>30 jours</button><button class="on">90 jours</button><button>6 mois</button><button>12 mois</button></div>
+        <div class="note">ⓘ Ensuite la synchro se fait toute seule toutes les 6 h. Les jours déjà saisis à la main ne sont jamais écrasés.</div>
+        <div style="display:flex;gap:8px;margin-top:14px"><button class="btn ghost" id="g3back">Retour</button><span style="flex:1"></span><button class="btn pri" id="g3next">Importer</button></div></div>
+
+      <div class="gp" id="g4" style="display:none"><div class="status">✓ Google Ads connecté · compte « Ma Boutique – FR »</div>
+        <div class="two" style="margin:14px 0 0;grid-template-columns:1fr 1fr"><div class="ratios" style="grid-column:span 2"><div><small>Dernière synchro</small><b>à l'instant</b></div><div><small>Jours importés</small><b>90</b></div></div></div>
+        <div style="display:flex;gap:8px;margin-top:14px"><button class="btn">Synchroniser maintenant</button><button class="btn ghost">Changer de compte</button><span style="flex:1"></span><button class="btn ghost" style="color:var(--bad)">Déconnecter</button></div></div>
+    </div>
+  </section>
+  </main>
+</div>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+/* ---- navigation de la maquette ---- */
+function show(s){$$('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+s));$$('.proto button').forEach(b=>b.classList.toggle('on',b.dataset.s===s));
+  $('#shSub').textContent=s==='empty'?'Aucune source connectée':s==='dash'?'Shopify · Google Ads':'Shopify';}
+$$('.proto button').forEach(b=>b.onclick=()=>show(b.dataset.s));
+$$('[data-go]').forEach(a=>a.onclick=e=>{e.preventDefault();show(a.dataset.go)});
+
+/* ---- calendrier à plage de jours ---- */
+const TODAY=new Date(2026,10,4); const day=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate());
+const addD=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const fmt=(d,y)=>d.toLocaleDateString('fr-FR',{day:'numeric',month:'short',...(y?{year:'numeric'}:{})});
+let applied={s:new Date(2026,10,1),e:TODAY}, sel={...applied}, pick=null, hover=null, view=new Date(2026,9,1), presetOn='Ce mois-ci';
+const PRE={"Aujourd'hui":()=>[TODAY,TODAY],"Hier":()=>[addD(TODAY,-1),addD(TODAY,-1)],"7 derniers jours":()=>[addD(TODAY,-6),TODAY],"30 derniers jours":()=>[addD(TODAY,-29),TODAY],
+ "Ce mois-ci":()=>[new Date(2026,10,1),TODAY],"Mois dernier":()=>[new Date(2026,9,1),new Date(2026,9,31)],"3 derniers mois":()=>[new Date(2026,7,1),TODAY],"Personnalisé":null};
+const same=(a,b)=>a&&b&&a.getTime()===b.getTime();
+function range(){const a=sel.s,b=pick&&hover?hover:sel.e;return a&&b?(a<=b?[a,b]:[b,a]):[a,a]}
+function monthHTML(y,m){
+  const first=new Date(y,m,1), off=(first.getDay()+6)%7, n=new Date(y,m+1,0).getDate(), [rs,re]=range();
+  let h=`<div class="cal m"><h4>${first.toLocaleDateString('fr-FR',{month:'long',year:'numeric'})}</h4><div class="grid">`+['L','M','M','J','V','S','D'].map(x=>`<div class="dow">${x}</div>`).join('');
+  for(let i=0;i<off;i++)h+='<div></div>';
+  for(let d=1;d<=n;d++){const dt=new Date(y,m,d),fut=dt>TODAY;let c='d';
+    if(rs&&re&&dt>=rs&&dt<=re)c+=' in'; if(same(dt,rs))c+=' start'; if(same(dt,re))c+=' end'; if(same(dt,TODAY))c+=' today';
+    h+=`<button class="${c}" ${fut?'disabled':''} data-t="${dt.getTime()}"><span>${d}</span></button>`}
+  return h+'</div></div>';
+}
+function drawCal(){
+  const r=new Date(view.getFullYear(),view.getMonth()+1,1), canNext=new Date(r.getFullYear(),r.getMonth()+1,1)<=TODAY;
+  $('#cals').innerHTML=`<button class="nav l" id="pv">‹</button><button class="nav r" id="nx" ${canNext?'':'disabled'}>›</button>`+monthHTML(view.getFullYear(),view.getMonth())+monthHTML(r.getFullYear(),r.getMonth());
+  $('#pv').onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);drawCal()};
+  $('#nx').onclick=()=>{if(canNext){view=new Date(view.getFullYear(),view.getMonth()+1,1);drawCal()}};
+  $$('#cals .d:not(:disabled)').forEach(b=>{const t=new Date(+b.dataset.t);
+    b.onclick=()=>{presetOn='Personnalisé'; if(!pick){pick=t;sel={s:t,e:null};hover=null}else{const a=pick<=t?pick:t,z=pick<=t?t:pick;sel={s:a,e:z};pick=null;hover=null}drawAll()};
+    b.onmouseenter=()=>{if(pick){hover=t;paint()}}});
+  paint();
+}
+/* met à jour couleurs et texte sans reconstruire la grille (le survol ne doit rien redessiner) */
+function paint(){
+  const [rs,re]=range();
+  $$('#cals .d').forEach(b=>{const dt=new Date(+b.dataset.t);
+    b.classList.toggle('in',!!(rs&&re&&dt>=rs&&dt<=re));b.classList.toggle('start',same(dt,rs));b.classList.toggle('end',same(dt,re))});
+  const n=rs&&re?Math.round((re-rs)/864e5)+1:1;
+  $('#popLbl').innerHTML=pick&&!hover?'Choisis le dernier jour…':`<b>${fmt(rs,1)}</b> → <b>${fmt(re||rs,1)}</b> · ${n} jour${n>1?'s':''}`;
+  $('#popApply').disabled=!!pick;
+}
+function drawPresets(){$('#presets').innerHTML=Object.keys(PRE).map(k=>`<button class="${k===presetOn?'on':''}">${k}</button>`).join('');
+  $$('#presets button').forEach(b=>b.onclick=()=>{const f=PRE[b.textContent];presetOn=b.textContent;pick=null;if(f){const[s,e]=f();sel={s,e};view=new Date(e.getFullYear(),e.getMonth()-1,1)}else{sel={s:null,e:null};pick=null}drawAll()})}
+const drawAll=()=>{drawPresets();drawCal()};
+function label(){const{s,e}=applied;const n=Math.round((e-s)/864e5)+1;$('#drLabel').textContent=same(s,e)?fmt(s,1):`${fmt(s)} – ${fmt(e,1)}`;$('#drDays').textContent=`${n} jour${n>1?'s':''} ⌄`}
+$('#drBtn').onclick=()=>{$('#pop').classList.toggle('open');sel={...applied};pick=null;drawAll()};
+$('#popCancel').onclick=()=>$('#pop').classList.remove('open');
+$('#popApply').onclick=()=>{if(sel.s&&sel.e){applied={...sel};label();$('#pop').classList.remove('open')}};
+document.addEventListener('click',e=>{if(!e.composedPath().some(n=>n.classList&&n.classList.contains('dr')))$('#pop').classList.remove('open')});
+label();
+
+/* ---- connexion Google Ads ---- */
+const ACCS=[['Ma Boutique – FR','123-456-7890','EUR · 1 campagne Shopping, 2 Search'],['Ma Boutique – BE','234-567-8901','EUR · 1 campagne PMax'],['Compte manager (MCC)','345-678-9012','Gère 4 comptes']];
+let gs=1,acc=null;
+function gDraw(){
+  const L=['Autoriser','Compte','Historique','Terminé'];
+  $('#gStepper').innerHTML=L.map((l,i)=>`<div class="s ${i+1===gs?'on':i+1<gs?'ok':''}"><i>${i+1<gs?'✓':i+1}</i>${l}</div>`).join('<div class="ln"></div>');
+  for(let i=1;i<=4;i++)$('#g'+i).style.display=i===gs?'block':'none';
+  $('#accList').innerHTML=ACCS.map((a,i)=>`<div class="acc ${acc===i?'sel':''}" data-i="${i}"><div class="rd"></div><div class="sp"><b>${a[0]}</b><small>ID ${a[1]} · ${a[2]}</small></div></div>`).join('');
+  $$('.acc').forEach(el=>el.onclick=()=>{acc=+el.dataset.i;$('#g2next').disabled=false;gDraw()});
+  $('#g2next').disabled=acc===null;
+}
+$('#gAuth').onclick=()=>{gs=2;gDraw()};$('#g2back').onclick=()=>{gs=1;gDraw()};$('#g2next').onclick=()=>{gs=3;gDraw()};
+$('#g3back').onclick=()=>{gs=2;gDraw()};$('#g3next').onclick=()=>{gs=4;gDraw()};
+$$('#seg button').forEach(b=>b.onclick=()=>{$$('#seg button').forEach(x=>x.classList.remove('on'));b.classList.add('on')});
+gDraw();
+</script>
+</body>
+</html>
