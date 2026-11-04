@@ -52,3 +52,23 @@ test('dates futures lointaines ignorées', () => {
   const p = parseAdsCsv('Jour;Coût\n2026-11-03;5\n2027-05-01;9', opts);
   assert.equal(p.rows.length, 1); assert.equal(p.skipped, 1);
 });
+
+test('export segmenté par « Jour de la semaine » (sans dates) : message qui explique quoi corriger', () => {
+  const csv = ['Rapport sur les performances des campagnes', 'Toute la période',
+    'Jour de la semaine,État de la campagne,Campagne,Impr.,Clics,CTR,Coût',
+    'Dimanche,Activée,PERF MAX FR,"16 913","253","1,50%","52,65"',
+    'Lundi,Activée,PERF MAX FR,"13 378","225","1,68%","29,22"'].join('\n');
+  assert.throws(() => parseAdsCsv(csv, opts), /Jour de la semaine.*« Jour »/);
+});
+
+test('le vrai export du jour (segmenté par Jour, virgule, devise EUR) est bien lu', () => {
+  const csv = ['Rapport sur les performances des campagnes', '15 octobre 2026 - 3 novembre 2026',
+    'Jour,Campagne,Code de la devise,Impr.,Clics,CTR,Coût',
+    '2026-10-26,PERF MAX FR,EUR,"16 913","253","1,50%","52,65"',
+    '2026-10-27,PERF MAX FR,EUR,"13 378","225","1,68%","29,22"',
+    'Total : Campagnes, --, --,"30 291","478","1,58%","81,87"'].join('\n');
+  const p = parseAdsCsv(csv, opts);
+  assert.equal(p.rows.length, 2);
+  assert.deepEqual(p.rows[0], { date: '2026-10-26', cost: 52.65, clicks: 253, impressions: 16913 });
+  assert.equal(p.totals.cost, 81.87);
+});
