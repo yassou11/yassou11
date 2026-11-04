@@ -1,6 +1,6 @@
 {
   "name": "shop-profit",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Suivi de rentabilité multi-boutiques (Shopify + Google Ads)",
   "main": "server.js",
   "scripts": {

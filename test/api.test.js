@@ -64,3 +64,21 @@ test('import CSV Google Ads : jours importés, remplacés à la réimportation, 
   assert.equal((await call('POST', `/shops/${shop}/google/import-csv`, {})).status, 400);
   close();
 });
+
+test('paliers de coût : enregistrement, lecture, remplacement, suppression, validation', async () => {
+  const { call, close } = await boot();
+  await call('POST', '/signup', { email: 'a@b.co', password: 'password1' });
+  const shop = (await call('POST', '/shops', { name: 'S' })).body.id;
+  const put = (body) => call('PUT', `/shops/${shop}/tiers`, body);
+  assert.equal((await put({ title: 'Projecteur', tiers: [{ qty: 1, cost: 8.6 }, { qty: 2, cost: 12.8 }, { qty: 3, cost: 16.9 }] })).status, 200);
+  let r = (await call('GET', `/shops/${shop}/tiers`)).body;
+  assert.equal(r.products[0].title, 'Projecteur'); assert.deepEqual(r.products[0].tiers.map((t) => t.cost), [8.6, 12.8, 16.9]);
+  await put({ title: 'Projecteur', tiers: [{ qty: 1, cost: 9 }] });                 // remplace tout
+  assert.equal((await call('GET', `/shops/${shop}/tiers`)).body.products[0].tiers.length, 1);
+  assert.equal((await put({ title: 'Projecteur', tiers: [{ qty: 0, cost: 1 }] })).status, 400);   // quantité invalide
+  assert.equal((await put({ title: 'Projecteur', tiers: [{ qty: 1, cost: -2 }] })).status, 400);  // coût négatif
+  assert.equal((await put({ title: '', tiers: [{ qty: 1, cost: 1 }] })).status, 400);
+  assert.equal((await put({ title: 'Projecteur', tiers: [] })).status, 200);                      // suppression
+  assert.equal((await call('GET', `/shops/${shop}/tiers`)).body.products.length, 0);
+  close();
+});

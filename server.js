@@ -281,6 +281,37 @@ function createApp(db) {
     res.json({ ok: true });
   });
 
+  // Paliers de coût par quantité (achats groupés chez le fournisseur) : pour chaque produit, coût TOTAL pour 1, 2, 3… pièces
+  app.get('/api/shops/:id/tiers', auth, ownShop, (req, res) => {
+    const rows = db.prepare('SELECT title, qty, cost FROM product_tiers WHERE shop_id=? ORDER BY title, qty').all(req.shop.id);
+    const grouped = [];
+    for (const r of rows) {
+      let g = grouped[grouped.length - 1];
+      if (!g || g.title !== r.title) { g = { title: r.title, tiers: [] }; grouped.push(g); }
+      g.tiers.push({ qty: r.qty, cost: r.cost });
+    }
+    const titles = db.prepare(`SELECT title, SUM(qty) sold, ROUND(AVG(unit_price),2) price FROM order_items WHERE shop_id=? AND title != '' GROUP BY title ORDER BY sold DESC`).all(req.shop.id);
+    res.json({ products: grouped, titles });
+  });
+  app.put('/api/shops/:id/tiers', auth, ownShop, (req, res) => {
+    const title = String(req.body?.title || '').trim().slice(0, 200);
+    const tiers = Array.isArray(req.body?.tiers) ? req.body.tiers : [];
+    if (!title) return res.status(400).json({ error: 'Choisis un produit' });
+    if (tiers.length > 20) return res.status(400).json({ error: '20 paliers maximum' });
+    const clean = new Map();
+    for (const t of tiers) {
+      const q = Number(t?.qty), c = num(t?.cost, 0, 1e6);
+      if (!Number.isInteger(q) || q < 1 || q > 1000 || c === null) return res.status(400).json({ error: 'Quantité (entier ≥ 1) et coût (≥ 0) attendus pour chaque palier' });
+      clean.set(q, c);
+    }
+    tx(db, () => {
+      db.prepare('DELETE FROM product_tiers WHERE shop_id=? AND title=?').run(req.shop.id, title);
+      const ins = db.prepare('INSERT INTO product_tiers (shop_id,title,qty,cost) VALUES (?,?,?,?)');
+      for (const [q, c] of clean) ins.run(req.shop.id, title, q, c);
+    });
+    res.json({ ok: true });
+  });
+
   app.use(express.static(path.join(__dirname, 'public')));
   return app;
 }

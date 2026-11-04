@@ -354,13 +354,43 @@ VIEWS.expenses = async (v) => {
 };
 
 VIEWS.products = async (v) => {
-  const s = shop(), list = await api(`/shops/${s.id}/products`);
-  v.innerHTML = `<div class="card"><h3>Coût d'achat par produit (SKU)</h3><p class="sub">Le coût vient du champ « Coût par article » de Shopify. S'il manque, indique-le ici : ta valeur est prioritaire. Sans coût, le % par défaut des Réglages s'applique (0 si non défini).</p>
+  const s = shop(), [list, tr] = await Promise.all([api(`/shops/${s.id}/products`), api(`/shops/${s.id}/tiers`)]);
+  const tierTxt = (ts) => ts.map((t) => `${t.qty} pièce${t.qty > 1 ? 's' : ''} : ${money(t.cost, 2)}`).join(' · ');
+  v.innerHTML = `<div class="card cardgap"><h3>Coût par quantité <span class="pill">achats groupés</span></h3>
+    <p class="sub">Ton fournisseur te facture moins cher par pièce quand le client en prend plusieurs ? Indique le coût <b>total</b> pour 1, 2, 3… pièces (par exemple 1 pièce = 8,60 € · 2 pièces = 12,80 € · 3 pièces = 16,90 €) : une commande de 2 pièces compte alors 12,80 €, pas 2 × 8,60 €. Au-delà du dernier palier, l'app prolonge avec le coût moyen par pièce de ce palier. Cette règle passe avant le coût Shopify et le pourcentage par défaut.</p>
+    <form id="tf"><div class="frow"><label class="f">Produit (nom exact vendu)<input name="title" list="titles" required autocomplete="off" placeholder="Choisis ou tape le nom du produit" style="min-width:300px"></label></div>
+      <datalist id="titles">${tr.titles.map((t) => `<option value="${esc(t.title)}"></option>`).join('')}</datalist>
+      <div id="tRows" style="display:grid;gap:8px;margin-bottom:10px"></div>
+      <div class="row-actions"><button type="button" class="btn ghost" id="addTier">+ palier</button><button class="btn pri">Enregistrer</button></div><div class="err" id="te"></div></form>
+    ${tr.products.length ? `<div class="sc" style="margin-top:12px"><table><tbody>${tr.products.map((p) => `<tr><td class="tl">${esc(p.title)}</td><td class="tl mut">${tierTxt(p.tiers)}</td>
+      <td><button class="btn ghost" data-edit="${esc(p.title)}">Modifier</button> <button class="btn ghost" data-deltier="${esc(p.title)}" aria-label="Supprimer">✕</button></td></tr>`).join('')}</tbody></table></div>` : ''}</div>
+    <div class="card"><h3>Coût d'achat par produit (SKU)</h3><p class="sub">Le coût vient du champ « Coût par article » de Shopify. S'il manque, indique-le ici : ta valeur est prioritaire. Sans coût, le % par défaut des Réglages s'applique (0 si non défini).</p>
     <div class="sc"><table><thead><tr><th>SKU</th><th class="tl">Produit</th><th>Prix de vente</th><th>Coût Shopify</th><th>Coût manuel</th><th>Vendus</th></tr></thead><tbody>
     ${list.map((p) => `<tr><td>${esc(p.sku)}</td><td class="tl">${esc(p.title)}</td><td>${money(p.price, 2)}</td><td>${p.shopifyCost ? money(p.shopifyCost, 2) : '<span class="neg">manquant</span>'}</td>
       <td><input type="number" step="0.01" min="0" class="mini" data-sku="${esc(p.sku)}" value="${p.overrideCost ?? ''}" placeholder="auto"></td><td>${p.sold}</td></tr>`).join('') || '<tr><td colspan="6" class="mut">Aucun produit vendu pour l\'instant. Connecte Shopify pour les voir.</td></tr>'}</tbody></table></div></div>`;
   $$('[data-sku]', v).forEach((i) => i.onchange = async () => {
     try { await api(`/shops/${s.id}/products/${encodeURIComponent(i.dataset.sku)}`, 'PUT', { cost: i.value === '' ? null : i.value }); } catch (e) { alert(e.message); }
+  });
+
+  // Paliers de coût par quantité
+  const drawTiers = (ts) => {
+    $('#tRows').innerHTML = ts.map((t, k) => `<div class="row-actions"><label class="f" style="flex-direction:row;align-items:center;gap:6px">pour <input class="mini" style="width:64px" type="number" min="1" step="1" data-tq="${k}" value="${t.qty}"> pièce(s) → coût total <input class="mini" type="number" min="0" step="0.01" data-tc="${k}" value="${t.cost}" placeholder="0,00"> €</label></div>`).join('');
+  };
+  const readTiers = () => $$('[data-tq]', v).map((q, k) => ({ qty: q.value, cost: $(`[data-tc="${k}"]`, v).value })).filter((t) => t.qty !== '' && t.cost !== '');
+  drawTiers([{ qty: 1, cost: '' }, { qty: 2, cost: '' }, { qty: 3, cost: '' }]);
+  $('#addTier').onclick = () => { const cur = $$('[data-tq]', v).map((q, k) => ({ qty: q.value, cost: $(`[data-tc="${k}"]`, v).value })); drawTiers([...cur, { qty: Math.max(0, ...cur.map((t) => Number(t.qty) || 0)) + 1, cost: '' }]); };
+  $('#tf').onsubmit = async (e) => {
+    e.preventDefault(); $('#te').textContent = '';
+    const tiers = readTiers();
+    if (!tiers.length) { $('#te').textContent = 'Indique au moins un palier (quantité et coût total).'; return; }
+    try { await api(`/shops/${s.id}/tiers`, 'PUT', { title: $('#tf [name=title]').value, tiers }); renderView(); } catch (er) { $('#te').textContent = er.message; }
+  };
+  $$('[data-edit]', v).forEach((b) => b.onclick = () => {
+    const p = tr.products.find((x) => x.title === b.dataset.edit); $('#tf [name=title]').value = p.title; drawTiers(p.tiers); $('#tf').scrollIntoView({ behavior: 'smooth' });
+  });
+  $$('[data-deltier]', v).forEach((b) => b.onclick = async () => {
+    if (!confirm('Supprimer les paliers de « ' + b.dataset.deltier + ' » ?')) return;
+    try { await api(`/shops/${s.id}/tiers`, 'PUT', { title: b.dataset.deltier, tiers: [] }); renderView(); } catch (er) { alert('Suppression impossible : ' + er.message); }
   });
 };
 

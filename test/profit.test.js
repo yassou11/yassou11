@@ -143,3 +143,31 @@ test('charges en pourcentage : URSSAF sur l\'encaissé, import sur le coût prod
   // un mois sans vente ne coûte rien en pourcentage
   assert.equal(compare(db, shop, '2026-11-01', '2026-11-30').current.social, 0);
 });
+
+test('paliers de coût par quantité (projecteur : 1 = 8,60 · 2 = 12,80 · 3 = 16,90)', () => {
+  const { tierCost } = require('../lib/profit');
+  const t = [{ qty: 1, cost: 8.6 }, { qty: 2, cost: 12.8 }, { qty: 3, cost: 16.9 }];
+  assert.equal(tierCost(t, 1), 8.6);
+  assert.equal(tierCost(t, 2), 12.8);                    // pas 2 × 8,60
+  assert.equal(tierCost(t, 3), 16.9);
+  assert.equal(Math.round(tierCost(t, 4) * 100) / 100, 22.53);   // au-delà : coût moyen du palier 3 (16,90 / 3) × 4
+  assert.equal(tierCost([{ qty: 2, cost: 12.8 }], 1), 6.4);      // sous le plus petit palier : coût moyen de ce palier
+});
+
+test('coût produit : manuel (SKU) > paliers > Shopify > 33,33 % par défaut', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO users (email,pw_hash) VALUES ('a@b.c','x')").run();
+  db.prepare("INSERT INTO shops (user_id,name,default_cogs_pct) VALUES (1,'S',33.33)").run();
+  const o = db.prepare("INSERT INTO orders (shop_id,order_id,name,date,gross,revenue,cash,cancelled) VALUES (1,?,?, '2026-11-02',100,100,100,0)");
+  const it = db.prepare('INSERT INTO order_items VALUES (1,?,?,?,?,?,?)');
+  o.run('a', '#1'); it.run('a', 'P-1', 'Projecteur', 2, 29.9, 4);           // 2 projecteurs : palier 12,80 (Shopify dirait 8)
+  o.run('b', '#2'); it.run('b', 'S-1', 'Lampe', 1, 30, null);               // sans coût : 33,33 % de 30
+  o.run('c', '#3'); it.run('c', 'M-1', 'Veilleuse', 1, 20, 5);              // coût Shopify 5
+  o.run('d', '#4'); it.run('d', 'M-2', 'Manuel', 3, 20, 5);                 // coût manuel 2 × 3
+  db.prepare("INSERT INTO product_costs VALUES (1,'M-2',2)").run();
+  const tr = db.prepare('INSERT INTO product_tiers VALUES (1,?,?,?)');
+  tr.run('Projecteur', 1, 8.6); tr.run('Projecteur', 2, 12.8); tr.run('Projecteur', 3, 16.9);
+  const shop = db.prepare('SELECT * FROM shops WHERE id=1').get();
+  const { current } = compare(db, shop, '2026-11-01', '2026-11-30');
+  assert.equal(current.produit, Math.round((12.8 + 30 * 0.3333 + 5 + 6) * 100) / 100);
+});
