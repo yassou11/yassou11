@@ -123,10 +123,17 @@ function render() {
   };
 }
 
-async function renderView() {
+function updateSyncMsg() {
+  const m = $('#syncMsg'), s = shop();
+  if (!m || state.shopId === 'all' || !s?.lastSyncAt) return;
+  const min = Math.floor((Date.now() - Date.parse(s.lastSyncAt)) / 60000);
+  m.textContent = min < 1 ? 'Synchro : à l\'instant' : min < 60 ? `Synchro : il y a ${min} min` : 'Synchro : ' + new Date(s.lastSyncAt).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+async function renderView(silent) {
   const v = $('#view'); if (!v) return;
-  updateRangeLabel();
-  v.innerHTML = '<p class="mut">Chargement…</p>';
+  updateRangeLabel(); updateSyncMsg();
+  if (!silent) v.innerHTML = '<p class="mut">Chargement…</p>';
   try { await VIEWS[state.shopId === 'all' ? 'all' : state.view](v); }
   catch (e) { v.innerHTML = `<div class="card err">${esc(e.message)}</div>`; }
 }
@@ -447,5 +454,13 @@ VIEWS.settings = async (v) => {
   };
   $('#del').onclick = async () => { if (confirm('Supprimer définitivement cette boutique et ses données ?')) { await api(`/shops/${s.id}`, 'DELETE'); state.shopId = null; boot(); } };
 };
+
+/* Mise à jour automatique de l'écran chaque minute (le serveur synchronise Shopify en arrière-plan) */
+setInterval(async () => {
+  if (!state.me || document.hidden || !$('#view')) return;
+  if (!(state.shopId === 'all' || ['overview', 'daily'].includes(state.view))) return;
+  if ($('#pop')?.classList.contains('open') || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+  try { state.shops = await api('/shops'); await renderView(true); } catch { /* réessaie à la minute suivante */ }
+}, 60000);
 
 boot();

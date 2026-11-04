@@ -279,20 +279,23 @@ if (require.main === module) {
     }
     throw e;
   });
-  // Synchronisation automatique : 5 s après le démarrage, puis toutes les heures (45 derniers jours)
-  let syncing = false;
-  const syncAll = async () => {
+  // Synchronisation automatique :
+  //  - complète (45 jours) 5 s après le démarrage, puis toutes les heures ;
+  //  - rapide chaque minute : Shopify = seulement les commandes modifiées ; Google Ads (hier + aujourd'hui) toutes les 5 min.
+  let syncing = false, tick = 0;
+  const syncAll = async (opts = {}) => {
     if (syncing) return;
     syncing = true;
     try {
       for (const s of db.prepare('SELECT * FROM shops WHERE is_demo=0').all()) {
         if (!s.shopify_domain && !s.gads_customer_id) continue;
-        try { await syncShop(db, s, 45); } catch (e) { console.error('sync', s.id, e.message); }
+        try { await syncShop(db, s, 45, opts); } catch (e) { console.error('sync', s.id, e.message); }
       }
     } finally { syncing = false; }
   };
-  setTimeout(syncAll, 5000).unref();
-  setInterval(syncAll, 3600e3).unref();
+  setTimeout(() => syncAll(), 5000).unref();
+  setInterval(() => syncAll(), 3600e3).unref();
+  setInterval(() => syncAll({ quick: true, google: ++tick % 5 === 0 }), 60e3).unref();
 }
 
 module.exports = { createApp };
