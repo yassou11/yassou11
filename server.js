@@ -231,14 +231,17 @@ function createApp(db) {
 
   // ---------- dépenses manuelles ----------
   app.get('/api/shops/:id/expenses', auth, ownShop, (req, res) =>
-    res.json(db.prepare('SELECT id,month,category,label,amount,recurring FROM expenses WHERE shop_id=? ORDER BY category, month DESC, id DESC').all(req.shop.id)));
+    res.json(db.prepare('SELECT id,month,category,label,amount,recurring,unit,base FROM expenses WHERE shop_id=? ORDER BY category, month DESC, id DESC').all(req.shop.id)));
   app.post('/api/shops/:id/expenses', auth, ownShop, (req, res) => {
-    const { month, category, label, amount, recurring } = req.body || {};
-    const a = num(amount, 0, 1e9);
-    if (!/^\d{4}-\d{2}$/.test(month) || !['ads', 'tools', 'apps', 'other', 'vat'].includes(category) || !String(label || '').trim() || a === null)
-      return res.status(400).json({ error: 'Mois, catégorie, libellé et montant requis' });
-    db.prepare('INSERT INTO expenses (shop_id,month,category,label,amount,recurring) VALUES (?,?,?,?,?,?)')
-      .run(req.shop.id, month, category, String(label).trim().slice(0, 80), a, recurring && category !== 'ads' && category !== 'vat' ? 1 : 0);
+    const { month, category, label, amount, recurring, unit, base } = req.body || {};
+    const pct = unit === 'pct';
+    const a = num(amount, 0, pct ? 100 : 1e9);
+    if (!/^\d{4}-\d{2}$/.test(month) || !['ads', 'tools', 'apps', 'other', 'vat', 'social', 'import'].includes(category) || !String(label || '').trim() || a === null)
+      return res.status(400).json({ error: pct ? 'Mois, catégorie, libellé et taux (0 à 100 %) requis' : 'Mois, catégorie, libellé et montant requis' });
+    if (pct && ['ads', 'vat'].includes(category)) return res.status(400).json({ error: 'Cette catégorie se saisit en montant fixe' });
+    db.prepare('INSERT INTO expenses (shop_id,month,category,label,amount,recurring,unit,base) VALUES (?,?,?,?,?,?,?,?)')
+      .run(req.shop.id, month, category, String(label).trim().slice(0, 80), a, recurring && category !== 'ads' && category !== 'vat' ? 1 : 0,
+        pct ? 'pct' : 'amount', ['vente', 'cash', 'produit'].includes(base) ? base : 'vente');
     res.json({ ok: true });
   });
   app.delete('/api/shops/:id/expenses/:eid', auth, ownShop, (req, res) => {

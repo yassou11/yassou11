@@ -119,3 +119,27 @@ test('période libre : charges proratisées et comparaison avec la période pré
   assert.equal(c.prevFrom, '2026-10-17'); assert.equal(c.prevTo, '2026-10-23');
   assert.equal(c.previous.vente, 50);
 });
+
+test('charges en pourcentage : URSSAF sur l\'encaissé, import sur le coût produit', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO users (email,pw_hash) VALUES ('a@b.c','x')").run();
+  db.prepare("INSERT INTO shops (user_id,name) VALUES (1,'S')").run();
+  db.prepare("INSERT INTO orders (shop_id,order_id,name,date,gross,revenue,cash,cancelled) VALUES (1,'o1','#1','2026-10-10',1000,1000,800,0)").run();
+  db.prepare("INSERT INTO order_items VALUES (1,'o1','A','A',1,1000,400)").run();                       // coût produit 400
+  const ex = db.prepare('INSERT INTO expenses (shop_id,month,category,label,amount,recurring,unit,base) VALUES (1,?,?,?,?,?,?,?)');
+  ex.run('2026-10', 'social', 'URSSAF', 12, 1, 'pct', 'cash');                                          // 12 % de 800 = 96
+  ex.run('2026-10', 'import', 'Douane', 5, 1, 'pct', 'produit');                                        // 5 % de 400 = 20
+  const shop = db.prepare('SELECT * FROM shops WHERE id=1').get();
+
+  const oct = compare(db, shop, '2026-10-01', '2026-10-31').current;
+  assert.equal(oct.social, 96);
+  assert.equal(oct.importFees, 20);
+  assert.equal(oct.margeBrute, 1000 - 400 - 20);                 // l'import réduit la marge brute
+  assert.equal(oct.margeNette, 580 - 96);                        // l'URSSAF est retirée après
+
+  // le pourcentage suit les ventes réelles de la sous-période (aucune vente le 1er → 0)
+  assert.equal(compare(db, shop, '2026-10-01', '2026-10-09').current.social, 0);
+  assert.equal(compare(db, shop, '2026-10-10', '2026-10-10').current.social, 96);
+  // un mois sans vente ne coûte rien en pourcentage
+  assert.equal(compare(db, shop, '2026-11-01', '2026-11-30').current.social, 0);
+});

@@ -31,7 +31,9 @@ const saveRange = () => { try { localStorage.setItem('sp-range', JSON.stringify(
 
 /* ---------- API + formats ---------- */
 async function api(path, method = 'GET', body) {
-  const r = await fetch('/api' + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  // Toute écriture (POST/PUT/PATCH/DELETE) part en JSON, même sans corps : le serveur refuse le reste (protection CSRF)
+  const write = method !== 'GET';
+  const r = await fetch('/api' + path, { method, headers: write ? { 'Content-Type': 'application/json' } : {}, body: write ? JSON.stringify(body ?? {}) : undefined });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Erreur ' + r.status);
   return j;
@@ -242,15 +244,15 @@ function cascade(c) {
   const w = (x) => c.vente > 0 ? Math.min(100, Math.max(0, Math.abs(x) / c.vente * 100)) : 0;
   const r = (label, x, color, tot) => `<div class="r ${tot ? 'tot' : ''}"><span>${label}</span><div class="bar"><i style="width:${w(x)}%;background:${color}"></i></div><b class="${tot ? cls(x) : ''}">${x ? money(x) : '—'}</b></div>`;
   return `<div class="card"><h3>De la vente à la marge nette</h3><p class="sub">Où part chaque euro encaissé</p><div class="wf">
-    ${r('Vente', c.vente, 'var(--good)')}${r('− Produit', c.produit, '#f59e0b')}${r('− Publicité', c.ads, 'var(--bad)')}${r('− Charges fixes', c.fixes, '#8b5cf6')}${r('− Frais paiement', c.fees, '#64748b')}
-    ${r('= Marge brute', c.margeBrute, 'var(--brand)', true)}${r('− TVA · Impôt', c.tva + c.impot, '#94a3b8')}${r('= Marge nette', c.margeNette, c.margeNette >= 0 ? 'var(--good)' : 'var(--bad)', true)}</div></div>`;
+    ${r('Vente', c.vente, 'var(--good)')}${r('− Produit', c.produit, '#f59e0b')}${c.importFees ? r('− Import / douane', c.importFees, '#d97706') : ''}${r('− Publicité', c.ads, 'var(--bad)')}${r('− Charges fixes', c.fixes, '#8b5cf6')}${r('− Frais paiement', c.fees, '#64748b')}
+    ${r('= Marge brute', c.margeBrute, 'var(--brand)', true)}${r('− TVA · Impôt', c.tva + c.impot, '#94a3b8')}${c.social ? r('− URSSAF / cotisations', c.social, '#64748b') : ''}${r('= Marge nette', c.margeNette, c.margeNette >= 0 ? 'var(--good)' : 'var(--bad)', true)}</div></div>`;
 }
 const tile = (l, v) => `<div><small>${l}</small><b>${v}</b></div>`;
 function ratios(c, set) {
   return `<div class="card"><h3>Performance pub</h3><p class="sub">Sur la période choisie</p><div class="tiles">
       ${tile('R-ROI (vente / pub)', xr(c.rRoi))}${tile('C-ROI (cash / pub)', xr(c.cRoi))}${tile('ROI seuil', xr(c.breakEvenRoi))}${tile('CPA', money(c.cpa, 2))}${tile('Panier moyen', money(c.aov, 2))}${tile('Commandes', c.orders)}</div></div>
     <div class="card"><h3>En % de la vente</h3><p class="sub">Comme dans ton tableur</p><div class="tiles">
-      ${tile('Coût pub', pct(c.pctPub))}${tile('Coût produit', pct(c.pctProduit))}${tile('Coût app/outils', pct(c.pctFixes))}${tile('Frais paiement', pct(c.pctFees))}
+      ${tile('Coût pub', pct(c.pctPub))}${tile('Coût produit', pct(c.pctProduit))}${tile('Coût app/outils', pct(c.pctFixes))}${tile('Frais paiement', pct(c.pctFees))}${c.importFees ? tile('Coût import', pct(c.pctImport)) : ''}${c.social ? tile('URSSAF', pct(c.pctSocial)) : ''}
       ${tile('Marge brut', pct(c.pctMargeBrute))}${tile('Coût TVA', pct(c.pctTva))}${tile('Coût IS', pct(c.pctImpot))}${tile('Marge net', pct(c.pctMargeNette))}</div></div>
     <div class="card"><h3>TVA &amp; impôt</h3><p class="sub">Taux TVA : ${set ? (set.vatRate ? set.vatRate + ' %' : 'non défini') : '—'} · Taux IS : ${set ? (set.taxRate ? set.taxRate + ' %' : 'non défini') : '—'}</p><div class="tiles">
       ${tile('TVA collectée', money(c.tvaCollectee, 2))}${tile('TVA déductible', money(c.tvaDeductible, 2))}${tile('TVA à payer', money(c.tva, 2))}${tile('Impôt', money(c.impot, 2))}</div></div>`;
@@ -310,25 +312,45 @@ VIEWS.daily = async (v) => {
   });
 };
 
-const CATS = { tools: 'Outils', apps: 'Applications', other: 'Autres charges fixes', ads: 'Publicité hors Google Ads', vat: 'TVA déductible' };
+const CATS = { tools: 'Outils', apps: 'Applications', social: 'URSSAF / cotisations', import: 'Import / douane', other: 'Autres charges fixes', ads: 'Publicité hors Google Ads', vat: 'TVA déductible' };
+const BASES = { vente: 'de la vente (CA)', cash: 'de l\'encaissé (cash)', produit: 'du coût produit' };
 VIEWS.expenses = async (v) => {
   const s = shop(), list = await api(`/shops/${s.id}/expenses`), cm = iso(today()).slice(0, 7);
-  v.innerHTML = `<div class="card cardgap"><h3>Ajouter une charge</h3><p class="sub">Facultatif. La pub Google Ads est importée toute seule. Une charge « chaque mois » est proratisée au nombre de jours de la période affichée.</p>
+  v.innerHTML = `<div class="card cardgap"><h3>Ajouter une charge</h3><p class="sub">Facultatif. La pub Google Ads est importée toute seule. Un montant « chaque mois » est proratisé au nombre de jours de la période affichée ; un <b>pourcentage</b> (URSSAF, import…) s'applique à tes ventes réelles de la période.</p>
     <form class="frow" id="ef"><label class="f">Catégorie<select name="category">${Object.entries(CATS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
-    <label class="f">Libellé<input name="label" placeholder="Klaviyo, Wetrack…" required></label>
-    <label class="f">Montant<input name="amount" type="number" step="0.01" min="0" required style="width:120px"></label>
+    <label class="f">Libellé<input name="label" placeholder="Klaviyo, URSSAF, droits d'import…" required></label>
+    <label class="f">Type<select name="unit"><option value="amount">Montant fixe (€)</option><option value="pct">Pourcentage (%)</option></select></label>
+    <label class="f" id="baseWrap" style="display:none">Calculé sur<select name="base">${Object.entries(BASES).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+    <label class="f"><span id="amtLbl">Montant (€)</span><input name="amount" type="number" step="0.01" min="0" required style="width:120px"></label>
     <label class="f">À partir du mois<input type="month" name="month" value="${cm}" required></label>
     <label class="f" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="recurring" checked> chaque mois</label>
     <button class="btn pri">Ajouter</button></form><div class="err" id="ee"></div></div>
     ${Object.entries(CATS).map(([k, l]) => { const rows = list.filter((e) => e.category === k); if (!rows.length) return '';
-      return `<div class="card cardgap"><h3>${l} <span class="mut">· ${money(rows.reduce((t, e) => t + e.amount, 0), 2)}</span></h3><div class="sc"><table><tbody>
-      ${rows.map((e) => `<tr><td>${esc(e.label)}</td><td class="mut">${e.recurring ? 'chaque mois depuis ' + e.month : e.month}</td><td>${money(e.amount, 2)}</td><td><button class="btn ghost" data-d="${e.id}" aria-label="Supprimer">✕</button></td></tr>`).join('')}</tbody></table></div></div>`; }).join('') || '<div class="card empty"><div><b>Aucune charge</b>Tout reste à zéro tant que tu n\'en ajoutes pas.</div></div>'}`;
+      const fixed = rows.filter((e) => e.unit !== 'pct').reduce((t, e) => t + e.amount, 0), hasPct = rows.some((e) => e.unit === 'pct');
+      return `<div class="card cardgap"><h3>${l} <span class="mut">${fixed ? '· ' + money(fixed, 2) : ''}${hasPct ? ' · + pourcentage' : ''}</span></h3><div class="sc"><table><tbody>
+      ${rows.map((e) => `<tr><td>${esc(e.label)}</td><td class="mut">${e.recurring ? 'chaque mois depuis ' + e.month : e.month}</td><td>${e.unit === 'pct' ? num2(e.amount) + ' % ' + (BASES[e.base] || '') : money(e.amount, 2)}</td><td><button class="btn ghost" data-d="${e.id}" aria-label="Supprimer">✕</button></td></tr>`).join('')}</tbody></table></div></div>`; }).join('') || '<div class="card empty"><div><b>Aucune charge</b>Tout reste à zéro tant que tu n\'en ajoutes pas.</div></div>'}`;
   $('#ef').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target;
-    try { await api(`/shops/${s.id}/expenses`, 'POST', { month: f.month.value, category: f.category.value, label: f.label.value, amount: f.amount.value, recurring: f.recurring.checked }); renderView(); }
+    try { await api(`/shops/${s.id}/expenses`, 'POST', { month: f.month.value, category: f.category.value, label: f.label.value, amount: f.amount.value, recurring: f.recurring.checked, unit: f.unit.value, base: f.base.value }); renderView(); }
     catch (er) { $('#ee').textContent = er.message; }
   };
-  $$('[data-d]', v).forEach((b) => b.onclick = async () => { await api(`/shops/${s.id}/expenses/${b.dataset.d}`, 'DELETE'); renderView(); });
+  // Pourcentage : on affiche la base de calcul ; URSSAF et import proposent le pourcentage par défaut (modifiable)
+  const syncUnit = () => {
+    const f = $('#ef'), pctMode = f.unit.value === 'pct';
+    $('#baseWrap').style.display = pctMode ? '' : 'none';
+    $('#amtLbl').textContent = pctMode ? 'Taux (%)' : 'Montant (€)';
+    f.amount.max = pctMode ? 100 : '';
+  };
+  $('#ef').unit.onchange = syncUnit;
+  $('#ef').category.onchange = (e) => {
+    const f = $('#ef');
+    if (e.target.value === 'social' || e.target.value === 'import') { f.unit.value = 'pct'; f.base.value = e.target.value === 'import' ? 'produit' : 'cash'; }
+    else if (e.target.value === 'ads' || e.target.value === 'vat') f.unit.value = 'amount';
+    syncUnit();
+  };
+  $$('[data-d]', v).forEach((b) => b.onclick = async () => {
+    try { await api(`/shops/${s.id}/expenses/${b.dataset.d}`, 'DELETE'); renderView(); } catch (er) { alert('Suppression impossible : ' + er.message); }
+  });
 };
 
 VIEWS.products = async (v) => {
