@@ -93,6 +93,8 @@ function render() {
     ${state.shops.length ? `<nav class="menu">${nav.map(([k, ic, l]) => `<a href="#" data-v="${k}" class="${state.view === k || (all && k === 'overview') ? 'on' : ''}"><span class="ic">${ic}</span>${l}</a>`).join('')}</nav>` : ''}
     <div class="foot">${esc(state.me.email)} · <a href="#" class="lnk" id="out">Déconnexion</a><br><span class="mut">version ${esc(state.me.version || 'ancienne')}</span></div></aside>
     <main>${state.shops.length ? `<div class="top"><h1>${all ? 'Toutes les boutiques' : TITLES[state.view]}</h1><span class="sp"></span>
+      <span class="mut" id="syncMsg" style="font-size:12.5px">${!all && shop()?.lastSyncAt ? 'Synchro : ' + new Date(shop().lastSyncAt).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</span>
+      <button class="btn" id="syncBtn" style="${all || RANGE_VIEWS.includes(state.view) ? '' : 'display:none'}">🔄 Synchroniser</button>
       <div class="dr" id="drWrap" style="${all || RANGE_VIEWS.includes(state.view) ? '' : 'display:none'}">
         <button class="btn drbtn" id="drBtn"><span>📅 <b id="drLabel"></b></span><span class="mut" id="drDays"></span></button>
         <div class="pop" id="pop"><div class="body"><div class="presets" id="presets"></div><div class="cals" id="cals"></div></div>
@@ -108,6 +110,17 @@ function render() {
   $$('nav.menu a').forEach((a) => a.onclick = (e) => { e.preventDefault(); state.view = a.dataset.v; render(); });
   if (!state.shops.length) return firstRun($('#view'));
   mountPicker(); renderView();
+  const sb = $('#syncBtn');
+  if (sb) sb.onclick = async () => {
+    const targets = (state.shopId === 'all' ? state.shops : [shop()]).filter((x) => x && !x.isDemo && (x.shopifyConnected || x.gadsConnected));
+    if (!targets.length) { $('#syncMsg').textContent = 'Rien à synchroniser : connecte Shopify ou Google Ads (Connexions).'; return; }
+    sb.disabled = true; sb.textContent = 'Synchronisation…';
+    const errors = [];
+    for (const t of targets) { try { const r = await api(`/shops/${t.id}/sync`, 'POST', { days: 45 }); errors.push(...r.errors); } catch (e) { errors.push(e.message); } }
+    state.shops = await api('/shops'); sb.disabled = false; sb.textContent = '🔄 Synchroniser';
+    await renderView();
+    const m = $('#syncMsg'); if (m) m.innerHTML = errors.length ? `<span class="neg">${esc(errors.join(' · '))}</span>` : 'Synchro : à l\'instant ✓';
+  };
 }
 
 async function renderView() {

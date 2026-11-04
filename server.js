@@ -279,13 +279,20 @@ if (require.main === module) {
     }
     throw e;
   });
-  // Synchronisation automatique toutes les 6 h
+  // Synchronisation automatique : 5 s après le démarrage, puis toutes les heures (45 derniers jours)
+  let syncing = false;
   const syncAll = async () => {
-    for (const s of db.prepare('SELECT * FROM shops WHERE is_demo=0').all()) {
-      try { await syncShop(db, s, 45); } catch (e) { console.error('sync', s.id, e.message); }
-    }
+    if (syncing) return;
+    syncing = true;
+    try {
+      for (const s of db.prepare('SELECT * FROM shops WHERE is_demo=0').all()) {
+        if (!s.shopify_domain && !s.gads_customer_id) continue;
+        try { await syncShop(db, s, 45); } catch (e) { console.error('sync', s.id, e.message); }
+      }
+    } finally { syncing = false; }
   };
-  setInterval(syncAll, 6 * 3600e3).unref();
+  setTimeout(syncAll, 5000).unref();
+  setInterval(syncAll, 3600e3).unref();
 }
 
 module.exports = { createApp };
