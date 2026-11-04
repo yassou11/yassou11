@@ -112,4 +112,6 @@ details.how{margin:8px 0 14px;color:var(--mute);font-size:13px}details.how summa
 td.tl,th.tl{text-align:left}.row-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .grid .d{cursor:pointer}.cal h4{margin:0 0 8px;text-align:center;font-size:13.5px;text-transform:capitalize}
 tr.tot td{font-weight:700}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:22px 16px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;background:var(--soft);transition:border-color .15s,background .15s}
+.drop.over{border-color:var(--brand);background:var(--brand-soft)}
 .two{align-items:start}

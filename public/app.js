@@ -395,15 +395,26 @@ VIEWS.connections = async (v) => {
         <li>Vérifie que les colonnes <b>Coût</b>, <b>Impr.</b> et <b>Clics</b> sont affichées (bouton « Colonnes »).</li>
         <li>Clique sur l'icône <b>Télécharger</b> → <b>.csv</b>, puis dépose le fichier ci-dessous.</li></ol>
         <p class="sub" style="margin-top:8px">Les libellés exacts peuvent varier selon ta langue. Les lignes de titre et de total sont ignorées, plusieurs campagnes par jour sont additionnées, et tu peux refaire l'import quand tu veux : les jours déjà importés sont remplacés. Les montants sont pris tels quels : ton compte Google Ads doit être dans la même devise que ta boutique.</p></details>
-      <div class="frow"><label class="f">Fichier exporté (.csv)<input type="file" id="csvFile" accept=".csv,.tsv,.txt,text/csv"></label><button class="btn pri" id="csvGo">Importer</button></div>
-      <div id="csvOut" class="sub"></div></div>
+      <div id="csvDrop" class="drop"><div style="font-size:26px">📄</div><b>Glisse ton fichier .csv ici</b><span class="mut">il s'importe tout de suite</span>
+        <span class="mut">ou</span><label class="btn" style="cursor:pointer">Choisir un fichier<input type="file" id="csvFile" accept=".csv,.tsv,.txt,text/csv" hidden></label>
+        <span id="csvName" class="mut"></span></div>
+      <div class="row-actions" style="margin-top:10px"><button class="btn pri" id="csvGo">Importer le fichier choisi</button></div>
+      <div id="csvOut" class="sub" style="margin-top:8px"></div></div>
     <div class="card" style="max-width:800px"><div style="display:flex;gap:12px;align-items:center;margin-bottom:6px">${GLOGO}<div><h3 style="font-size:17px;margin:0">Google Ads · connexion automatique <span class="pill">avancé</span> ${gstep === 4 ? '<span class="pill g">connecté</span>' : ''}</h3><p class="sub" style="margin:0">Optionnel : demande une configuration Google Cloud (voir le README)</p></div></div>
       <div class="stepper">${GSTEPS.map((l, i) => `<div class="s ${i + 1 === gstep ? 'on' : i + 1 < gstep ? 'ok' : ''}"><i>${i + 1 < gstep ? '✓' : i + 1}</i>${l}</div>`).join('<div class="ln"></div>')}</div>
       <div id="gbody"></div></div>`;
-  $('#csvGo').onclick = async (e) => {
-    const out = $('#csvOut'), file = $('#csvFile').files[0];
-    if (!file) { out.innerHTML = '<span class="neg">Choisis d\'abord le fichier téléchargé depuis Google Ads.</span>'; return; }
-    e.target.disabled = true; out.textContent = 'Import en cours…';
+  // Import d'un export Google Ads : fichier glissé-déposé (import immédiat) ou choisi puis bouton « Importer »
+  let csvSel = null;
+  const setCsv = (f) => { csvSel = f; $('#csvName').textContent = f ? '📄 ' + f.name : ''; };
+  $('#csvFile').onchange = (e) => setCsv(e.target.files[0] || null);
+  const dz = $('#csvDrop');
+  ['dragenter', 'dragover'].forEach((t) => dz.addEventListener(t, (e) => { e.preventDefault(); dz.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((t) => dz.addEventListener(t, (e) => { e.preventDefault(); dz.classList.toggle('over', false); }));
+  dz.addEventListener('drop', (e) => { const f = e.dataTransfer?.files?.[0]; if (f) { setCsv(f); runCsv(); } });
+  const runCsv = async () => {
+    const out = $('#csvOut'), file = csvSel || $('#csvFile').files[0], btn = $('#csvGo');
+    if (!file) { out.innerHTML = '<span class="neg">Glisse d\'abord le fichier téléchargé depuis Google Ads (ou choisis-le).</span>'; return; }
+    btn.disabled = true; out.textContent = 'Import de « ' + file.name + ' »…';
     try {
       const buf = await file.arrayBuffer(), u = new Uint8Array(buf);
       const enc = u[0] === 0xFF && u[1] === 0xFE ? 'utf-16le' : u[0] === 0xFE && u[1] === 0xFF ? 'utf-16be' : 'utf-8';   // « Excel .csv » de Google Ads = UTF-16
@@ -416,8 +427,9 @@ VIEWS.connections = async (v) => {
       $('#csvSee').onclick = (ev) => { ev.preventDefault(); state.range = { from: r.from, to: r.to, preset: 'Personnalisé' }; saveRange(); state.view = 'overview'; render(); };
       state.shops = await api('/shops');
     } catch (er) { out.innerHTML = `<span class="neg">${esc(er.message)}</span>`; }
-    e.target.disabled = false;
+    btn.disabled = false;
   };
+  $('#csvGo').onclick = runCsv;
   $$('#shmode button').forEach((x) => x.onclick = () => { state.shMode = x.dataset.m; renderView(); });
   $('#sf').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target; $('#se').textContent = '';
@@ -504,6 +516,9 @@ VIEWS.settings = async (v) => {
   };
   $('#del').onclick = async () => { if (confirm('Supprimer définitivement cette boutique et ses données ?')) { await api(`/shops/${s.id}`, 'DELETE'); state.shopId = null; boot(); } };
 };
+
+/* Un fichier lâché à côté de la zone de dépôt ne doit pas faire quitter l'app (le navigateur l'ouvrirait sinon) */
+['dragover', 'drop'].forEach((t) => window.addEventListener(t, (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }));
 
 /* Mise à jour automatique de l'écran chaque minute (le serveur synchronise Shopify en arrière-plan) */
 setInterval(async () => {
