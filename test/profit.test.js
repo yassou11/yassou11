@@ -2,13 +2,13 @@ const test = require('node:test');
 const assert = require('node:assert');
 process.env.APP_SECRET = 'test';
 const { openDb } = require('../lib/db');
-const { monthlyReport, dailyReport, consolidate } = require('../lib/profit');
+const { monthlyReport, dailyReport, consolidate, compare } = require('../lib/profit');
 
 // Reproduit les chiffres du tableur : VENTE 33,99 / ADS 36 / PRODUIT 16,47 / outils 52,20 / frais 2 % / TVA 20 % / IS 15 %
 test('récap mensuel identique au tableur', () => {
   const db = openDb(':memory:');
   db.prepare("INSERT INTO users (email,pw_hash) VALUES ('a@b.c','x')").run();
-  db.prepare("INSERT INTO shops (user_id,name) VALUES (1,'S')").run();
+  db.prepare("INSERT INTO shops (user_id,name,fee_pct,vat_rate,tax_rate) VALUES (1,'S',2,20,15)").run();
   db.prepare("INSERT INTO orders (shop_id,order_id,name,date,gross,revenue,cash,cancelled) VALUES (1,'o1','#1','2026-10-24',33.99,28.33,33.99,0)").run();
   db.prepare("INSERT INTO order_items VALUES (1,'o1','A','A',1,33.99,16.47)").run();
   db.prepare("INSERT INTO ad_spend (shop_id,date,source,cost) VALUES (1,'2026-10-23','google',36)").run();
@@ -38,7 +38,7 @@ test('récap mensuel identique au tableur', () => {
 test('impôt sur bénéfice et TVA déductible', () => {
   const db = openDb(':memory:');
   db.prepare("INSERT INTO users (email,pw_hash) VALUES ('a@b.c','x')").run();
-  db.prepare("INSERT INTO shops (user_id,name,fee_pct) VALUES (1,'S',0)").run();
+  db.prepare("INSERT INTO shops (user_id,name,fee_pct,vat_rate,tax_rate) VALUES (1,'S',0,20,15)").run();
   db.prepare("INSERT INTO orders (shop_id,order_id,name,date,gross,revenue,cash,cancelled) VALUES (1,'o1','#1','2026-10-24',1200,1000,1200,0)").run();
   db.prepare("INSERT INTO expenses (shop_id,month,category,label,amount) VALUES (1,'2026-10','vat','TVA ads',50)").run();
   const shop = db.prepare('SELECT * FROM shops WHERE id=1').get();
@@ -57,7 +57,7 @@ test('suivi quotidien : CPM, CTR, CPC, CPA, P/L, ROI', () => {
   db.prepare("INSERT INTO ad_spend (shop_id,date,source,cost,clicks,impressions) VALUES (1,'2026-10-23','google',13.41,100,3180)").run();
   db.prepare("INSERT INTO orders (shop_id,order_id,name,date,gross,revenue,cash,cancelled) VALUES (1,'o1','#1','2026-10-23',40.23,33,26.82,0)").run();
   const shop = db.prepare('SELECT * FROM shops WHERE id=1').get();
-  const d = dailyReport(db, shop, '2026-10').days.find((x) => x.date === '2026-10-23');
+  const d = dailyReport(db, shop, '2026-10-01', '2026-10-31').days.find((x) => x.date === '2026-10-23');
   assert.equal(d.cpm, 4.22);
   assert.equal(d.ctr, 3.14);
   assert.equal(d.cpc, 0.13);
@@ -89,4 +89,33 @@ test('boutique vide : totaux à zéro, pas undefined', () => {
   assert.equal(total.orders, 0);
   assert.equal(total.vente, 0);
   assert.equal(total.margeNette, 0);
+});
+
+test('aucune valeur imposée : sans taux, TVA / impôt / frais valent 0', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO users (email,pw_hash) VALUES ('a@b.c','x')").run();
+  db.prepare("INSERT INTO shops (user_id,name) VALUES (1,'S')").run();
+  db.prepare("INSERT INTO orders (shop_id,order_id,name,date,gross,revenue,cash,cancelled) VALUES (1,'o1','#1','2026-10-24',100,100,100,0)").run();
+  const shop = db.prepare('SELECT * FROM shops WHERE id=1').get();
+  const m = compare(db, shop, '2026-10-01', '2026-10-31').current;
+  assert.equal(m.fees, 0); assert.equal(m.tva, 0); assert.equal(m.impot, 0);
+  assert.equal(m.margeNette, 100);
+});
+
+test('période libre : charges proratisées et comparaison avec la période précédente', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO users (email,pw_hash) VALUES ('a@b.c','x')").run();
+  db.prepare("INSERT INTO shops (user_id,name) VALUES (1,'S')").run();
+  db.prepare("INSERT INTO expenses (shop_id,month,category,label,amount,recurring) VALUES (1,'2026-10','tools','Outil',31,1)").run();
+  const o = db.prepare("INSERT INTO orders (shop_id,order_id,name,date,gross,revenue,cash,cancelled) VALUES (1,?,?,?,?,?,?,0)");
+  o.run('a', '#1', '2026-10-20', 50, 50, 50);
+  o.run('b', '#2', '2026-10-25', 80, 80, 80);
+  o.run('c', '#3', '2026-10-28', 100, 100, 100);
+  const shop = db.prepare('SELECT * FROM shops WHERE id=1').get();
+  const c = compare(db, shop, '2026-10-24', '2026-10-30');   // 7 jours
+  assert.equal(c.days, 7);
+  assert.equal(c.current.vente, 180);
+  assert.equal(c.current.fixes, 7);                            // 31 € × 7/31
+  assert.equal(c.prevFrom, '2026-10-17'); assert.equal(c.prevTo, '2026-10-23');
+  assert.equal(c.previous.vente, 50);
 });

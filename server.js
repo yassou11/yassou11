@@ -1,8 +1,8 @@
 const express = require('express');
 const path = require('node:path');
 const { openDb } = require('./lib/db');
-const { encrypt, sign, hashPassword, verifyPassword } = require('./lib/crypto');
-const { monthlyReport, dailyReport, consolidate } = require('./lib/profit');
+const { encrypt, decrypt, sign, hashPassword, verifyPassword } = require('./lib/crypto');
+const { compare, monthlyReport, dailyReport, consolidate, addDays, diffDays } = require('./lib/profit');
 const { syncShop } = require('./lib/sync');
 const { seedDemo } = require('./lib/demo');
 const gads = require('./lib/googleads');
@@ -80,7 +80,7 @@ function createApp(db) {
     id: s.id, name: s.name, currency: s.currency, isDemo: !!s.is_demo,
     shopifyDomain: s.shopify_domain, shopifyConnected: !!s.shopify_token,
     gadsCustomerId: s.gads_customer_id, gadsLoginCustomerId: s.gads_login_customer_id,
-    gadsConnected: !!s.gads_refresh_token,
+    gadsConnected: !!s.gads_refresh_token, gadsImported: !!s.gads_imported,
     feePct: s.fee_pct, feeFixed: s.fee_fixed, vatRate: s.vat_rate, taxRate: s.tax_rate, shippingCost: s.shipping_cost, defaultCogsPct: s.default_cogs_pct,
     lastSyncAt: s.last_sync_at, lastSyncError: s.last_sync_error,
   });
@@ -120,10 +120,11 @@ function createApp(db) {
     if (b.gadsCustomerId !== undefined) {
       const c = String(b.gadsCustomerId).replace(/\D/g, '');
       if (c && c.length !== 10) return res.status(400).json({ error: 'ID Google Ads : 10 chiffres' });
+      if ((c || null) !== req.shop.gads_customer_id) put('gads_imported', 0);   // nouveau compte : historique à ré-importer
       put('gads_customer_id', c || null);
     }
     if (b.gadsLoginCustomerId !== undefined) put('gads_login_customer_id', String(b.gadsLoginCustomerId).replace(/\D/g, '') || null);
-    if (b.disconnectGoogle) put('gads_refresh_token', null);
+    if (b.disconnectGoogle) { put('gads_refresh_token', null); put('gads_customer_id', null); put('gads_login_customer_id', null); put('gads_imported', 0); }
     if (sets.length) db.prepare(`UPDATE shops SET ${sets.join(',')} WHERE id=?`).run(...vals, req.shop.id);
     res.json(publicShop(db.prepare('SELECT * FROM shops WHERE id=?').get(req.shop.id)));
   });
@@ -157,27 +158,48 @@ function createApp(db) {
     } catch (e) { res.status(400).send('Erreur Google : ' + String(e.message).replace(/[<>&]/g, '')); }
   });
 
-  // ---------- rapports ----------
-  app.get('/api/shops/:id/report', auth, ownShop, (req, res) => {
-    const re = /^\d{4}-\d{2}$/;
-    const now = new Date(), cur = now.toISOString().slice(0, 7);
-    const from = re.test(req.query.from) ? req.query.from : new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString().slice(0, 7);
-    const to = re.test(req.query.to) ? req.query.to : cur;
-    res.json(monthlyReport(db, req.shop, from, to));
+  app.get('/api/shops/:id/google/accounts', auth, ownShop, async (req, res) => {
+    if (!req.shop.gads_refresh_token) return res.status(400).json({ error: 'Google non connecté' });
+    try { res.json(await gads.listAccounts(decrypt(req.shop.gads_refresh_token))); }
+    catch (e) { res.status(502).json({ error: e.message }); }
   });
 
-  // Vue consolidée : toutes les boutiques de l'utilisateur pour un mois
+  // ---------- rapports (période à dates libres) ----------
+  const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '') && !Number.isNaN(Date.parse(v));
+  const rangeOf = (q) => {
+    const today = new Date().toISOString().slice(0, 10);
+    let to = isDate(q.to) ? q.to : today;
+    let from = isDate(q.from) ? q.from : to.slice(0, 8) + '01';
+    if (from > to) [from, to] = [to, from];
+    if (diffDays(from, to) > 800) from = addDays(to, -800);
+    return { from, to };
+  };
+  app.get('/api/shops/:id/report', auth, ownShop, (req, res) => {
+    const { from, to } = rangeOf(req.query);
+    res.json(compare(db, req.shop, from, to));
+  });
+  app.get('/api/shops/:id/history', auth, ownShop, (req, res) => {
+    const n = Math.min(24, Math.max(1, Number(req.query.months) || 6));
+    const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - (n - 1));
+    res.json(monthlyReport(db, req.shop, d.toISOString().slice(0, 7), new Date().toISOString().slice(0, 7)));
+  });
+  // Vue consolidée : toutes les boutiques de l'utilisateur sur la même période
   app.get('/api/overview', auth, (req, res) => {
-    const month = /^\d{4}-\d{2}$/.test(req.query.month) ? req.query.month : new Date().toISOString().slice(0, 7);
+    const { from, to } = rangeOf(req.query);
     const shops = db.prepare('SELECT * FROM shops WHERE user_id=? ORDER BY id').all(req.uid);
-    const rows = shops.map((s) => ({ id: s.id, name: s.name, currency: s.currency, isDemo: !!s.is_demo, ...monthlyReport(db, s, month, month).total }));
-    res.json({ month, shops: rows, total: consolidate(rows), currencies: [...new Set(shops.map((s) => s.currency))] });
+    const reports = shops.map((s) => ({ shop: s, c: compare(db, s, from, to) }));
+    const rows = reports.map(({ shop: s, c }) => ({ id: s.id, name: s.name, currency: s.currency, isDemo: !!s.is_demo, ...c.current }));
+    res.json({
+      from, to, days: reports[0]?.c.days ?? diffDays(from, to) + 1, shops: rows,
+      total: consolidate(rows), previous: consolidate(reports.map(({ c }) => c.previous)),
+      hasData: reports.some(({ c }) => c.hasData), currencies: [...new Set(shops.map((s) => s.currency))],
+    });
   });
 
   // ---------- suivi quotidien ----------
   app.get('/api/shops/:id/daily', auth, ownShop, (req, res) => {
-    const month = /^\d{4}-\d{2}$/.test(req.query.month) ? req.query.month : new Date().toISOString().slice(0, 7);
-    res.json(dailyReport(db, req.shop, month));
+    const { from, to } = rangeOf(req.query);
+    res.json(dailyReport(db, req.shop, from, to));
   });
   // Saisie manuelle d'un jour : pub hors Google (source 'manual') + note
   app.put('/api/shops/:id/daily/:date', auth, ownShop, (req, res) => {

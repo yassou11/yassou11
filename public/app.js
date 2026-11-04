@@ -1,229 +1,421 @@
+/* Shop Profit — interface */
 const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const state = { me: null, shops: [], shopId: null, tab: 'dashboard', range: 6 };
 
+const state = { me: null, shops: [], shopId: null, view: 'overview', range: null };
+
+/* ---------- dates (locales, format YYYY-MM-DD) ---------- */
+const pad = (n) => String(n).padStart(2, '0');
+const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseISO = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const addD = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const today = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
+const sameDay = (a, b) => !!a && !!b && a.getTime() === b.getTime();
+const fmtD = (d, y) => d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', ...(y ? { year: 'numeric' } : {}) });
+const PRESETS = {
+  "Aujourd'hui": () => [today(), today()],
+  'Hier': () => [addD(today(), -1), addD(today(), -1)],
+  '7 derniers jours': () => [addD(today(), -6), today()],
+  '30 derniers jours': () => [addD(today(), -29), today()],
+  'Ce mois-ci': () => [new Date(today().getFullYear(), today().getMonth(), 1), today()],
+  'Mois dernier': () => [new Date(today().getFullYear(), today().getMonth() - 1, 1), new Date(today().getFullYear(), today().getMonth(), 0)],
+  '3 derniers mois': () => [new Date(today().getFullYear(), today().getMonth() - 2, 1), today()],
+  'Personnalisé': null,
+};
+function loadRange() {
+  try { const r = JSON.parse(localStorage.getItem('sp-range')); if (r?.from && r?.to) return r; } catch { /* ignoré */ }
+  const [s, e] = PRESETS['Ce mois-ci'](); return { from: iso(s), to: iso(e), preset: 'Ce mois-ci' };
+}
+const saveRange = () => { try { localStorage.setItem('sp-range', JSON.stringify(state.range)); } catch { /* ignoré */ } };
+
+/* ---------- API + formats ---------- */
 async function api(path, method = 'GET', body) {
-  const r = await fetch('/api' + path, {
-    method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined,
-  });
+  const r = await fetch('/api' + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Erreur ' + r.status);
   return j;
 }
 const shop = () => state.shops.find((s) => s.id === state.shopId);
 const money = (n, d = 0) => n == null ? '–' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: (shop() || state.shops[0])?.currency || 'EUR', maximumFractionDigits: d }).format(n);
-const pct = (n) => n == null ? '–' : n.toFixed(2).replace('.', ',') + '%';
+const pct = (n) => n == null ? '–' : n.toFixed(2).replace('.', ',') + ' %';
 const xr = (n) => n == null ? '–' : n.toFixed(2).replace('.', ',') + 'x';
 const num2 = (n) => n == null ? '–' : new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(n);
-const cls = (n) => n > 0 ? 'good' : n < 0 ? 'bad' : '';
+const cls = (n) => n > 0 ? 'pos' : n < 0 ? 'neg' : '';
+const fmtId = (id) => String(id).replace(/(\d{3})(\d{3})(\d{4})/, '$1-$2-$3');
+const q = () => `from=${state.range.from}&to=${state.range.to}`;
 
+function delta(c, p, costLike) {
+  if (!p) return '<span class="chip n">pas de période préc.</span>';
+  const x = (c - p) / Math.abs(p) * 100, up = x >= 0;
+  if (Math.abs(x) < 0.5) return '<span class="chip n">= stable vs préc.</span>';
+  return `<span class="chip ${(costLike ? !up : up) ? 'g' : 'b'}">${up ? '▲' : '▼'} ${Math.abs(x).toFixed(0)} % vs préc.</span>`;
+}
+
+/* ---------- démarrage ---------- */
 async function boot() {
   try { state.me = await api('/me'); } catch { return renderLogin(); }
   state.shops = await api('/shops');
+  state.range = state.range || loadRange();
   if (!(state.shopId === 'all' && state.shops.length > 1) && !state.shops.find((s) => s.id === state.shopId)) state.shopId = state.shops[0]?.id ?? null;
-  if (location.hash === '#connexions') state.tab = 'connexions';
+  if (location.hash === '#connexions') { state.view = 'connections'; history.replaceState(null, '', '/'); }
   render();
 }
 
 function renderLogin(msg = '') {
-  $('#app').innerHTML = `<form class="card login" id="f">
-    <h2>Shop Profit</h2><p class="mute">Suis la rentabilité réelle de tes boutiques.</p>
-    <div class="row"><label style="flex:1">Email<input name="email" type="email" required autocomplete="email"></label></div>
-    <div class="row"><label style="flex:1">Mot de passe (8+ caractères)<input name="password" type="password" required minlength="8" autocomplete="current-password"></label></div>
+  $('#app').innerHTML = `<form class="login" id="f"><div class="logo"><i>◈</i> Shop Profit</div>
+    <div class="card"><h3 style="font-size:17px">Connexion</h3><p class="sub">Suis la rentabilité réelle de tes boutiques.</p>
+    <div class="frow"><label class="f" style="flex:1">Email<input name="email" type="email" required autocomplete="email"></label></div>
+    <div class="frow"><label class="f" style="flex:1">Mot de passe (8 caractères minimum)<input name="password" type="password" required minlength="8" autocomplete="current-password"></label></div>
     <div class="err">${esc(msg)}</div>
-    <div class="row"><button class="btn" data-m="login">Se connecter</button><button class="btn sec" data-m="signup">Créer un compte</button></div></form>`;
+    <div class="row-actions"><button class="btn pri" data-m="login">Se connecter</button><button class="btn" data-m="signup">Créer un compte</button></div></div></form>`;
   $('#f').onsubmit = (e) => e.preventDefault();
-  document.querySelectorAll('#f button').forEach((b) => b.onclick = async () => {
+  $$('#f button').forEach((b) => b.onclick = async () => {
     const f = $('#f'); if (!f.reportValidity()) return;
     try { await api('/' + b.dataset.m, 'POST', { email: f.email.value, password: f.password.value }); boot(); }
     catch (e) { renderLogin(e.message); }
   });
 }
 
+const NAV = [['overview', '▦', "Vue d'ensemble"], ['daily', '▤', 'Suivi quotidien'], ['expenses', '€', 'Dépenses'], ['products', '◧', 'Produits'], ['connections', '⇄', 'Connexions'], ['settings', '⚙', 'Réglages']];
+const TITLES = Object.fromEntries(NAV.map(([k, , l]) => [k, l]));
+const RANGE_VIEWS = ['overview', 'daily'];
+
 function render() {
-  const tabs = [['dashboard', 'Tableau de bord'], ['depenses', 'Dépenses'], ['produits', 'Coûts produits'], ['connexions', 'Connexions'], ['reglages', 'Réglages']];
-  $('#app').innerHTML = `<header><h1>💰 Shop Profit</h1>
-    <select id="sel">${state.shops.length > 1 ? `<option value="all" ${state.shopId === 'all' ? 'selected' : ''}>★ Toutes les boutiques</option>` : ''}${state.shops.map((s) => `<option value="${s.id}" ${s.id === state.shopId ? 'selected' : ''}>${esc(s.name)}${s.isDemo ? ' (démo)' : ''}</option>`).join('')}</select>
-    <button class="btn sec" id="add">+ Boutique</button><button class="btn sec" id="demo">Boutique démo</button>
-    <span style="flex:1"></span><span class="mute">${esc(state.me.email)}</span><button class="btn sec" id="out">Déconnexion</button></header>
-    <main>${state.shopId === 'all' ? '<div id="view"></div>' : shop() ? `<nav>${tabs.map(([k, l]) => `<button data-t="${k}" class="${state.tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav><div id="view"></div>`
-      : '<div class="card">Crée ta première boutique avec « + Boutique », ou teste avec « Boutique démo ».</div>'}</main>`;
-  $('#sel').onchange = (e) => { state.shopId = e.target.value === 'all' ? 'all' : Number(e.target.value); render(); };
-  $('#out').onclick = async () => { await api('/logout', 'POST', {}); renderLogin(); };
-  $('#add').onclick = async () => { const name = prompt('Nom de la boutique ?'); if (name) { const r = await api('/shops', 'POST', { name }); state.shopId = r.id; state.tab = 'connexions'; boot(); } };
-  $('#demo').onclick = async () => { const r = await api('/shops', 'POST', { name: 'Boutique démo', demo: true }); state.shopId = r.id; state.tab = 'dashboard'; boot(); };
-  document.querySelectorAll('nav button').forEach((b) => b.onclick = () => { state.tab = b.dataset.t; render(); });
-  if (state.shopId === 'all') overview($('#view'));
-  else if (shop()) ({ dashboard, depenses, produits, connexions, reglages })[state.tab]($('#view'));
+  const all = state.shopId === 'all';
+  const nav = all ? NAV.slice(0, 1) : NAV;
+  $('#app').innerHTML = `<div class="app"><aside class="side">
+    <div class="logo"><i>◈</i> Shop Profit</div>
+    <div><div class="shopsw"><div class="av">${esc((all ? '★' : shop()?.name || '?')[0].toUpperCase())}</div>
+      <select id="sel" aria-label="Boutique">${state.shops.length > 1 ? `<option value="all" ${all ? 'selected' : ''}>★ Toutes les boutiques</option>` : ''}
+      ${state.shops.map((s) => `<option value="${s.id}" ${s.id === state.shopId ? 'selected' : ''}>${esc(s.name)}${s.isDemo ? ' (démo)' : ''}</option>`).join('')}</select></div>
+      <div class="sidelinks"><button id="add">+ Boutique</button><button id="demo">Essayer la démo</button></div></div>
+    ${state.shops.length ? `<nav class="menu">${nav.map(([k, ic, l]) => `<a href="#" data-v="${k}" class="${state.view === k || (all && k === 'overview') ? 'on' : ''}"><span class="ic">${ic}</span>${l}</a>`).join('')}</nav>` : ''}
+    <div class="foot">${esc(state.me.email)} · <a href="#" class="lnk" id="out">Déconnexion</a></div></aside>
+    <main>${state.shops.length ? `<div class="top"><h1>${all ? 'Toutes les boutiques' : TITLES[state.view]}</h1><span class="sp"></span>
+      <div class="dr" id="drWrap" style="${all || RANGE_VIEWS.includes(state.view) ? '' : 'display:none'}">
+        <button class="btn drbtn" id="drBtn"><span>📅 <b id="drLabel"></b></span><span class="mut" id="drDays"></span></button>
+        <div class="pop" id="pop"><div class="body"><div class="presets" id="presets"></div><div class="cals" id="cals"></div></div>
+          <div class="popfoot"><div class="lbl" id="popLbl"></div><button class="btn ghost" id="popCancel">Annuler</button><button class="btn pri" id="popApply">Appliquer</button></div></div></div></div>
+      <div id="view"></div>` : '<div id="view"></div>'}</main></div>`;
+  $('#sel').onchange = (e) => { state.shopId = e.target.value === 'all' ? 'all' : Number(e.target.value); if (state.shopId === 'all') state.view = 'overview'; render(); };
+  $('#add').onclick = async () => {
+    const name = prompt('Nom de la boutique ?'); if (!name) return;
+    const r = await api('/shops', 'POST', { name }); state.shops = await api('/shops'); state.shopId = r.id; state.view = 'connections'; render();
+  };
+  $('#demo').onclick = async () => { const r = await api('/shops', 'POST', { name: 'Boutique démo', demo: true }); state.shops = await api('/shops'); state.shopId = r.id; state.view = 'overview'; render(); };
+  $('#out').onclick = async (e) => { e.preventDefault(); await api('/logout', 'POST', {}); renderLogin(); };
+  $$('nav.menu a').forEach((a) => a.onclick = (e) => { e.preventDefault(); state.view = a.dataset.v; render(); });
+  if (!state.shops.length) return firstRun($('#view'));
+  mountPicker(); renderView();
 }
 
-const box = (l, val, c = '') => `<div class="rb ${c}"><small>${l}</small><b>${val}</b></div>`;
-const big = (l, val, p) => `<div class="big"><span>${l}</span><b class="${cls(val)}">${money(val, 2)}</b><small>${pct(p)}</small></div>`;
-
-async function overview(v) {
-  const month = state.month || (state.month = new Date().toISOString().slice(0, 7));
-  const o = await api(`/overview?month=${month}`);
-  const m = o.total;
-  const rows = [...o.shops].sort((a, b) => b.margeNette - a.margeNette);
-  v.innerHTML = `
-  <div class="row"><label>Mois<input type="month" id="mo" value="${month}"></label>
-    <span class="pill">${o.shops.length} boutiques</span></div>
-  ${o.currencies.length > 1 ? `<div class="err">⚠ Devises différentes (${o.currencies.join(', ')}) : les montants sont additionnés sans conversion.</div>` : ''}
-  <div class="card"><h2>Toutes les boutiques · ${month}</h2><div class="recap">
-    <div class="r3">${box('ADS', money(m.ads, 2), 'red')}${box('PRODUIT', money(m.produit, 2), 'red')}${box('VENTE', money(m.vente, 2), 'green')}</div>
-    ${big('MARGE BRUT', m.margeBrute, m.pctMargeBrute)}${big('MARGE NET', m.margeNette, m.pctMargeNette)}
-    <div class="r2">${box('TVA', money(m.tva, 2))}${box('IMPÔT', money(m.impot, 2))}</div>
-    <div class="r4">${box('COÛT PUB', pct(m.pctPub))}${box('COÛT PROD', pct(m.pctProduit))}${box('COÛT APP/OUTILS', pct(m.pctFixes))}${box('FRAIS PAIEMENT', pct(m.pctFees))}</div>
-    <div class="r4">${box('MARGE BRUT', pct(m.pctMargeBrute))}${box('COÛT TVA', pct(m.pctTva))}${box('COÛT IS', pct(m.pctImpot))}${box('MARGE NET', pct(m.pctMargeNette))}</div>
-    <div class="r4">${box('R-ROI', xr(m.rRoi))}${box('C-ROI', xr(m.cRoi))}${box('CPA', money(m.cpa, 2))}${box('Panier moyen', money(m.aov, 2))}</div>
-  </div></div>
-  <div class="card"><h2>Comparatif par boutique</h2><div class="scroll"><table><thead><tr><th>Boutique</th><th>Cmd</th><th>Vente</th><th>Ads</th><th>Produit</th><th>Charges fixes</th><th>Marge brut</th><th>Marge net</th><th>Net %</th><th>R-ROI</th></tr></thead><tbody>
-    ${rows.map((r) => `<tr><td><a href="#" data-go="${r.id}">${esc(r.name)}${r.isDemo ? ' (démo)' : ''}</a></td><td>${r.orders}</td><td>${money(r.vente)}</td><td>${money(r.ads)}</td><td>${money(r.produit)}</td><td>${money(r.fixes)}</td><td class="${cls(r.margeBrute)}">${money(r.margeBrute)}</td><td class="${cls(r.margeNette)}">${money(r.margeNette)}</td><td>${pct(r.pctMargeNette)}</td><td>${xr(r.rRoi)}</td></tr>`).join('')}
-    <tr class="total"><td>Total</td><td>${m.orders}</td><td>${money(m.vente)}</td><td>${money(m.ads)}</td><td>${money(m.produit)}</td><td>${money(m.fixes)}</td><td class="${cls(m.margeBrute)}">${money(m.margeBrute)}</td><td class="${cls(m.margeNette)}">${money(m.margeNette)}</td><td>${pct(m.pctMargeNette)}</td><td>${xr(m.rRoi)}</td></tr>
-    </tbody></table></div><p class="mute">Clique sur le nom d'une boutique pour ouvrir son détail (suivi quotidien, dépenses, connexions).</p></div>`;
-  $('#mo').onchange = (e) => { if (e.target.value) { state.month = e.target.value; overview(v); } };
-  v.querySelectorAll('[data-go]').forEach((a) => a.onclick = (e) => { e.preventDefault(); state.shopId = Number(a.dataset.go); state.tab = 'dashboard'; render(); });
+async function renderView() {
+  const v = $('#view'); if (!v) return;
+  updateRangeLabel();
+  v.innerHTML = '<p class="mut">Chargement…</p>';
+  try { await VIEWS[state.shopId === 'all' ? 'all' : state.view](v); }
+  catch (e) { v.innerHTML = `<div class="card err">${esc(e.message)}</div>`; }
 }
 
-async function dashboard(v) {
-  const month = state.month || (state.month = new Date().toISOString().slice(0, 7));
-  const from = new Date(); from.setMonth(from.getMonth() - state.range + 1);
-  const hf = from.toISOString().slice(0, 7);
-  const [rm, hist, daily] = await Promise.all([
-    api(`/shops/${state.shopId}/report?from=${month}&to=${month}`),
-    api(`/shops/${state.shopId}/report?from=${hf}`),
-    api(`/shops/${state.shopId}/daily?month=${month}`),
-  ]);
-  const m = rm.months[0] || rm.total, set = rm.settings;
-  const d = daily.days, T = daily.total;
-  const cell = (r, k, unit) => r.google || r.date === 'Total'
-    ? (unit ? money(r[k], 2) : num2(r[k]))
-    : `<input class="mini" type="number" step="${unit ? '0.01' : '1'}" min="0" data-day="${r.date}" data-k="${k}" value="${r[k] || ''}" placeholder="0">`;
-  v.innerHTML = `
-  <div class="row"><label>Mois<input type="month" id="mo" value="${month}"></label>
-    <button class="btn" id="sync">🔄 Synchroniser</button>
-    <span class="mute" id="st">${shop().lastSyncAt ? 'Dernière synchro : ' + new Date(shop().lastSyncAt).toLocaleString('fr-FR') : shop().isDemo ? 'Données de démonstration' : 'Jamais synchronisé'}</span></div>
-  ${shop().lastSyncError ? `<div class="err">⚠ ${esc(shop().lastSyncError)}</div>` : ''}
-  <div class="card"><h2>Récap ${month}</h2><div class="recap">
-    <div class="r3">${box('ADS', money(m.ads, 2), 'red')}${box('PRODUIT', money(m.produit, 2), 'red')}${box('VENTE', money(m.vente, 2), 'green')}</div>
-    ${big('MARGE BRUT', m.margeBrute, m.pctMargeBrute)}
-    ${big('MARGE NET', m.margeNette, m.pctMargeNette)}
-    <div class="r2">${box('TVA', money(m.tva, 2))}${box('IMPÔT', money(m.impot, 2))}</div>
-    <div class="r4">${box('TAUX IS', set.taxRate + '%')}${box('TAUX TVA', set.vatRate + '%')}${box('TVA COLLECTÉE', money(m.tvaCollectee, 2))}${box('TVA DÉDUCTIBLE', money(m.tvaDeductible, 2))}</div>
-    <div class="r4">${box('COÛT PUB', pct(m.pctPub))}${box('COÛT PROD', pct(m.pctProduit))}${box('COÛT APP/OUTILS', pct(m.pctFixes))}${box('FRAIS PAIEMENT', pct(m.pctFees))}</div>
-    <div class="r4">${box('MARGE BRUT', pct(m.pctMargeBrute))}${box('COÛT TVA', pct(m.pctTva))}${box('COÛT IS', pct(m.pctImpot))}${box('MARGE NET', pct(m.pctMargeNette))}</div>
-    <div class="r4">${box('R-ROI (vente / pub)', xr(m.rRoi))}${box('C-ROI (cash / pub)', xr(m.cRoi))}${box('ROI seuil', xr(m.breakEvenRoi))}${box('CPA · Panier moyen', money(m.cpa, 2) + ' · ' + money(m.aov, 2))}</div>
-  </div>
-  <p class="mute">VENTE = total TTC payé par les clients (remboursements déduits, annulées exclues). Marge brut = Vente − Ads − Produit − charges fixes − frais de paiement. Marge net = marge brut − TVA − impôt.${m.produit === 0 && m.orders ? ' <b class="bad">Aucun coût produit : renseigne-les dans « Coûts produits ».</b>' : ''}</p></div>
-
-  <div class="card"><h2>Suivi quotidien</h2><div class="scroll"><table class="daily"><thead><tr>
-    <th>Date</th><th>Adspend</th><th>Impressions</th><th>CPM</th><th>Clics</th><th>CTR</th><th>CPC</th><th>Sales #</th><th>Sales</th><th>Cash collected</th><th>CPA</th><th>P/L</th><th>R-ROI</th><th>C-ROI</th><th>Notes</th></tr></thead><tbody>
-    ${[T, ...d].map((r) => `<tr class="${r.date === 'Total' ? 'total' : ''}"><td>${r.date === 'Total' ? 'Total' : new Date(r.date).toLocaleDateString('fr-FR', { timeZone: 'UTC' })}</td>
-    <td>${cell(r, 'adspend', true)}</td><td>${cell(r, 'impressions')}</td><td>${money(r.cpm, 2)}</td><td>${cell(r, 'clicks')}</td><td>${pct(r.ctr)}</td><td>${money(r.cpc, 2)}</td>
-    <td>${r.sales}</td><td>${r.salesAmount ? money(r.salesAmount, 2) : '–'}</td><td>${r.cash ? money(r.cash, 2) : '–'}</td><td>${money(r.cpa, 2)}</td>
-    <td class="${cls(r.pl)}">${money(r.pl, 2)}</td><td>${xr(r.rRoi)}</td><td>${xr(r.cRoi)}</td>
-    <td>${r.date === 'Total' ? '' : `<input class="note" data-day="${r.date}" data-k="note" value="${esc(r.note)}" placeholder="…">`}</td></tr>`).join('')}</tbody></table></div>
-    <p class="mute">Adspend / impressions / clics : automatiques si Google Ads est connecté ; sinon saisis-les (cases éditables). Cash collected = encaissé − remboursé (Shopify). P/L = cash collected − adspend. R-ROI = sales / adspend, C-ROI = cash / adspend.</p></div>
-
-  <div class="card"><h2>Historique</h2><div class="row"><label>Période<select id="rg">${[3, 6, 12].map((n) => `<option value="${n}" ${state.range === n ? 'selected' : ''}>${n} derniers mois</option>`).join('')}</select></label></div>
-    <div class="scroll"><table><thead><tr><th>Mois</th><th>Cmd</th><th>Vente</th><th>Ads</th><th>Produit</th><th>Charges fixes</th><th>Marge brut</th><th>TVA</th><th>Impôt</th><th>Marge net</th><th>Net %</th><th>R-ROI</th></tr></thead><tbody>
-    ${[...hist.months, hist.total].map((x) => `<tr class="${x.month === 'Total' ? 'total' : ''}"><td>${x.month}</td><td>${x.orders}</td><td>${money(x.vente)}</td><td>${money(x.ads)}</td><td>${money(x.produit)}</td><td>${money(x.fixes)}</td><td class="${cls(x.margeBrute)}">${money(x.margeBrute)}</td><td>${money(x.tva)}</td><td>${money(x.impot)}</td><td class="${cls(x.margeNette)}">${money(x.margeNette)}</td><td>${pct(x.pctMargeNette)}</td><td>${xr(x.rRoi)}</td></tr>`).join('')}
-    </tbody></table></div></div>`;
-  $('#mo').onchange = (e) => { if (e.target.value) { state.month = e.target.value; dashboard(v); } };
-  $('#rg').onchange = (e) => { state.range = Number(e.target.value); dashboard(v); };
-  v.querySelectorAll('[data-day]').forEach((i) => i.onchange = async () => {
-    const body = i.dataset.k === 'note' ? { note: i.value }
-      : Object.fromEntries([...v.querySelectorAll(`[data-day="${i.dataset.day}"][data-k]:not(.note)`)].map((x) => [x.dataset.k, x.value || 0]));
-    try { await api(`/shops/${state.shopId}/daily/${i.dataset.day}`, 'PUT', body); dashboard(v); } catch (e) { alert(e.message); }
+/* ---------- calendrier à plage de jours ---------- */
+const pk = { sel: { s: null, e: null }, pick: null, hover: null, view: null, preset: null };
+function updateRangeLabel() {
+  if (!$('#drLabel')) return;
+  const s = parseISO(state.range.from), e = parseISO(state.range.to), n = Math.round((e - s) / 864e5) + 1;
+  $('#drLabel').textContent = sameDay(s, e) ? fmtD(s, true) : `${fmtD(s)} – ${fmtD(e, true)}`;
+  $('#drDays').textContent = `${n} jour${n > 1 ? 's' : ''} ⌄`;
+}
+const pkRange = () => { const a = pk.sel.s, b = pk.pick && pk.hover ? pk.hover : pk.sel.e; return a && b ? (a <= b ? [a, b] : [b, a]) : [a, a]; };
+function monthHTML(y, m) {
+  const first = new Date(y, m, 1), off = (first.getDay() + 6) % 7, n = new Date(y, m + 1, 0).getDate(), t = today();
+  let h = `<div class="cal m"><h4>${first.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}</h4><div class="grid">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((x) => `<div class="dow">${x}</div>`).join('')}`;
+  for (let i = 0; i < off; i++) h += '<div></div>';
+  for (let d = 1; d <= n; d++) { const dt = new Date(y, m, d); h += `<button type="button" class="d${sameDay(dt, t) ? ' today' : ''}" ${dt > t ? 'disabled' : ''} data-t="${dt.getTime()}"><span>${d}</span></button>`; }
+  return h + '</div></div>';
+}
+function pkDraw() {
+  const r = new Date(pk.view.getFullYear(), pk.view.getMonth() + 1, 1), canNext = new Date(r.getFullYear(), r.getMonth() + 1, 1) <= today();
+  $('#cals').innerHTML = `<button type="button" class="nav l" id="pv">‹</button><button type="button" class="nav r" id="nx" ${canNext ? '' : 'disabled'}>›</button>` + monthHTML(pk.view.getFullYear(), pk.view.getMonth()) + monthHTML(r.getFullYear(), r.getMonth());
+  $('#pv').onclick = () => { pk.view = new Date(pk.view.getFullYear(), pk.view.getMonth() - 1, 1); pkDraw(); };
+  $('#nx').onclick = () => { if (canNext) { pk.view = new Date(pk.view.getFullYear(), pk.view.getMonth() + 1, 1); pkDraw(); } };
+  $$('#cals .d:not(:disabled)').forEach((b) => {
+    const t = new Date(+b.dataset.t);
+    b.onclick = () => {
+      pk.preset = 'Personnalisé';
+      if (!pk.pick) { pk.pick = t; pk.sel = { s: t, e: null }; pk.hover = null; }
+      else { const a = pk.pick <= t ? pk.pick : t, z = pk.pick <= t ? t : pk.pick; pk.sel = { s: a, e: z }; pk.pick = null; pk.hover = null; }
+      pkAll();
+    };
+    b.onmouseenter = () => { if (pk.pick) { pk.hover = t; pkPaint(); } };
   });
-  $('#sync').onclick = async (e) => {
-    e.target.disabled = true; $('#st').textContent = 'Synchronisation…';
-    try { const x = await api(`/shops/${state.shopId}/sync`, 'POST', {}); state.shops = await api('/shops'); if (x.errors.length) alert(x.errors.join('\n')); } catch (er) { alert(er.message); }
-    dashboard(v);
+  pkPaint();
+}
+function pkPaint() {
+  const [rs, re] = pkRange();
+  $$('#cals .d').forEach((b) => { const dt = new Date(+b.dataset.t);
+    b.classList.toggle('in', !!(rs && re && dt >= rs && dt <= re)); b.classList.toggle('start', sameDay(dt, rs)); b.classList.toggle('end', sameDay(dt, re)); });
+  const n = rs && re ? Math.round((re - rs) / 864e5) + 1 : 1;
+  $('#popLbl').innerHTML = pk.pick && !pk.hover ? 'Choisis le dernier jour…' : `<b>${fmtD(rs, true)}</b> → <b>${fmtD(re || rs, true)}</b> · ${n} jour${n > 1 ? 's' : ''}`;
+  $('#popApply').disabled = !!pk.pick && !pk.hover;
+}
+function pkPresets() {
+  $('#presets').innerHTML = Object.keys(PRESETS).map((k) => `<button type="button" class="${k === pk.preset ? 'on' : ''}">${k}</button>`).join('');
+  $$('#presets button').forEach((b) => b.onclick = () => {
+    const f = PRESETS[b.textContent]; pk.preset = b.textContent; pk.pick = null; pk.hover = null;
+    if (f) { const [s, e] = f(); pk.sel = { s, e }; pk.view = new Date(e.getFullYear(), e.getMonth() - 1, 1); } else pk.sel = { s: null, e: null };
+    pkAll();
+  });
+}
+const pkAll = () => { pkPresets(); pkDraw(); };
+function mountPicker() {
+  const btn = $('#drBtn'); if (!btn) return;
+  btn.onclick = (e) => {
+    e.stopPropagation(); const pop = $('#pop');
+    if (pop.classList.toggle('open')) {
+      pk.sel = { s: parseISO(state.range.from), e: parseISO(state.range.to) }; pk.pick = null; pk.hover = null; pk.preset = state.range.preset;
+      pk.view = new Date(pk.sel.e.getFullYear(), pk.sel.e.getMonth() - 1, 1); pkAll();
+    }
+  };
+  $('#popCancel').onclick = () => $('#pop').classList.toggle('open', false);
+  $('#popApply').onclick = () => {
+    if (!pk.sel.s || !pk.sel.e) return;
+    state.range = { from: iso(pk.sel.s), to: iso(pk.sel.e), preset: pk.preset }; saveRange();
+    $('#pop').classList.toggle('open', false); renderView();
   };
 }
+if (!window.__pkBound) { window.__pkBound = true; document.addEventListener('click', (e) => { if (!e.composedPath().some((n) => n.id === 'drWrap')) $('#pop')?.classList.toggle('open', false); }); }
 
-const CATS = { tools: 'Outils', apps: 'Applications', other: 'Autres charges fixes', ads: 'Publicité hors Google Ads (mensuel)', vat: 'TVA déductible' };
-async function depenses(v) {
-  const list = await api(`/shops/${state.shopId}/expenses`);
-  const cm = new Date().toISOString().slice(0, 7);
-  v.innerHTML = `<div class="card"><h2>Ajouter une charge</h2>
-    <p class="mute">Pub Google Ads : automatique. Ici : tes charges fixes (outils, applications), la pub hors Google (Meta, TikTok…) et la TVA déductible du mois.</p>
-    <form class="row" id="ef"><label>Catégorie<select name="category">${Object.entries(CATS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
-    <label>Libellé<input name="label" placeholder="Klaviyo, Wetrack…" required></label>
-    <label>Montant<input name="amount" type="number" step="0.01" min="0" required></label>
-    <label>À partir du mois<input type="month" name="month" value="${cm}" required></label>
-    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="recurring" checked> chaque mois</label>
-    <button class="btn">Ajouter</button></form><div class="err" id="ee"></div></div>
+/* ---------- premier lancement / démarrage vide ---------- */
+function firstRun(v) {
+  v.innerHTML = `<div class="login" style="margin-top:6vh"><div class="hero"><div><h2>Bienvenue 👋</h2><p>Crée ta première boutique. Rien n'est pré-rempli : l'app reste vide jusqu'à ce que tu connectes Shopify et Google Ads, ou que tu saisisses toi-même tes chiffres.</p></div></div>
+    <form class="card" id="nf"><div class="frow"><label class="f" style="flex:1">Nom de la boutique<input name="n" required maxlength="80" placeholder="Ma boutique"></label></div>
+    <div class="row-actions"><button class="btn pri">Créer ma boutique</button><button type="button" class="btn ghost" id="dm">Essayer avec une boutique démo</button></div></form></div>`;
+  $('#nf').onsubmit = async (e) => { e.preventDefault(); const r = await api('/shops', 'POST', { name: e.target.n.value }); state.shops = await api('/shops'); state.shopId = r.id; state.view = 'connections'; render(); };
+  $('#dm').onclick = () => $('#demo').click();
+}
+
+function onboarding(v, s) {
+  const gDone = s.gadsConnected && s.gadsImported;
+  const step = (n, done, cur, title, text, btn) => `<div class="step ${done ? 'done' : cur ? 'cur' : ''}"><div class="n">${done ? '✓' : n}</div><div><h4>${title}</h4><p>${text}</p></div>${btn}</div>`;
+  v.innerHTML = `<div class="hero"><div><h2>Branchons « ${esc(s.name)} »</h2><p>Aucune donnée n'est inventée ni imposée : tout reste vide jusqu'à ce que tu connectes tes sources ou que tu saisisses tes chiffres.</p></div><span class="sp"></span><button class="btn ghost" id="dm">Essayer avec une boutique démo</button></div>
+    <div class="steps">
+      ${step(1, true, false, 'Boutique créée', 'La devise est reprise automatiquement de Shopify.', '<span></span>')}
+      ${step(2, s.shopifyConnected, !s.shopifyConnected, 'Connecter Shopify', 'Ventes, remboursements et coût d\'achat arrivent automatiquement.', `<button class="btn ${s.shopifyConnected ? 'ghost' : 'pri'}" data-go="connections">${s.shopifyConnected ? 'Gérer' : 'Connecter'}</button>`)}
+      ${step(3, gDone, s.shopifyConnected && !gDone, 'Connecter Google Ads', 'Dépenses, impressions et clics jour par jour.', `<button class="btn" data-go="connections">${gDone ? 'Gérer' : 'Connecter'}</button>`)}
+      ${step(4, false, false, 'Ajouter tes charges <span class="pill">optionnel</span>', 'Outils, applications, TVA déductible… ou laisse vide.', '<button class="btn ghost" data-go="expenses">Ajouter</button>')}
+    </div>
+    <div class="kpis" style="margin-top:18px">${['Vente', 'Dépenses pub', 'Marge brute', 'Marge nette'].map((l) => `<div class="card kpi"><small>${l}</small><div class="v mut">—</div><span class="chip n">Pas de données</span></div>`).join('')}</div>`;
+  $$('[data-go]', v).forEach((b) => b.onclick = () => { state.view = b.dataset.go; render(); });
+  $('#dm').onclick = () => $('#demo').click();
+}
+
+/* ---------- blocs de rapport ---------- */
+function kpis(c, p) {
+  return `<div class="kpis">
+    <div class="card kpi"><small>Vente TTC</small><div class="v">${money(c.vente)}</div>${delta(c.vente, p.vente)}</div>
+    <div class="card kpi"><small>Dépenses pub</small><div class="v">${money(c.ads)}</div>${delta(c.ads, p.ads, true)}</div>
+    <div class="card kpi"><small>Marge brute</small><div class="v ${cls(c.margeBrute)}">${money(c.margeBrute)}</div><span class="chip ${c.margeBrute >= 0 ? 'g' : 'b'}">${pct(c.pctMargeBrute)} de la vente</span></div>
+    <div class="card kpi"><small>Marge nette</small><div class="v ${cls(c.margeNette)}">${money(c.margeNette)}</div><span class="chip ${c.margeNette >= 0 ? 'g' : 'b'}">${pct(c.pctMargeNette)} de la vente</span></div></div>`;
+}
+function cascade(c) {
+  const w = (x) => c.vente > 0 ? Math.min(100, Math.max(0, Math.abs(x) / c.vente * 100)) : 0;
+  const r = (label, x, color, tot) => `<div class="r ${tot ? 'tot' : ''}"><span>${label}</span><div class="bar"><i style="width:${w(x)}%;background:${color}"></i></div><b class="${tot ? cls(x) : ''}">${x ? money(x) : '—'}</b></div>`;
+  return `<div class="card"><h3>De la vente à la marge nette</h3><p class="sub">Où part chaque euro encaissé</p><div class="wf">
+    ${r('Vente', c.vente, 'var(--good)')}${r('− Produit', c.produit, '#f59e0b')}${r('− Publicité', c.ads, 'var(--bad)')}${r('− Charges fixes', c.fixes, '#8b5cf6')}${r('− Frais paiement', c.fees, '#64748b')}
+    ${r('= Marge brute', c.margeBrute, 'var(--brand)', true)}${r('− TVA · Impôt', c.tva + c.impot, '#94a3b8')}${r('= Marge nette', c.margeNette, c.margeNette >= 0 ? 'var(--good)' : 'var(--bad)', true)}</div></div>`;
+}
+const tile = (l, v) => `<div><small>${l}</small><b>${v}</b></div>`;
+function ratios(c, set) {
+  return `<div class="card"><h3>Performance pub</h3><p class="sub">Sur la période choisie</p><div class="tiles">
+      ${tile('R-ROI (vente / pub)', xr(c.rRoi))}${tile('C-ROI (cash / pub)', xr(c.cRoi))}${tile('ROI seuil', xr(c.breakEvenRoi))}${tile('CPA', money(c.cpa, 2))}${tile('Panier moyen', money(c.aov, 2))}${tile('Commandes', c.orders)}</div></div>
+    <div class="card"><h3>En % de la vente</h3><p class="sub">Comme dans ton tableur</p><div class="tiles">
+      ${tile('Coût pub', pct(c.pctPub))}${tile('Coût produit', pct(c.pctProduit))}${tile('Coût app/outils', pct(c.pctFixes))}${tile('Frais paiement', pct(c.pctFees))}
+      ${tile('Marge brut', pct(c.pctMargeBrute))}${tile('Coût TVA', pct(c.pctTva))}${tile('Coût IS', pct(c.pctImpot))}${tile('Marge net', pct(c.pctMargeNette))}</div></div>
+    <div class="card"><h3>TVA &amp; impôt</h3><p class="sub">Taux TVA : ${set ? (set.vatRate ? set.vatRate + ' %' : 'non défini') : '—'} · Taux IS : ${set ? (set.taxRate ? set.taxRate + ' %' : 'non défini') : '—'}</p><div class="tiles">
+      ${tile('TVA collectée', money(c.tvaCollectee, 2))}${tile('TVA déductible', money(c.tvaDeductible, 2))}${tile('TVA à payer', money(c.tva, 2))}${tile('Impôt', money(c.impot, 2))}</div></div>`;
+}
+function missingRates(s) {
+  const m = [];
+  if (!s.feePct && !s.feeFixed) m.push('frais de paiement'); if (!s.vatRate) m.push('TVA'); if (!s.taxRate) m.push('impôt (IS)');
+  return m.length ? `<div class="warnbox">ℹ️ Non renseigné : <b>${m.join(', ')}</b> — ces lignes valent 0 dans le calcul (rien n'est supposé à ta place). <a href="#" class="lnk" data-go="settings">Les renseigner</a></div>` : '';
+}
+
+/* ---------- vues ---------- */
+const VIEWS = {};
+
+VIEWS.overview = async (v) => {
+  const s = shop();
+  const [r, h, d] = await Promise.all([api(`/shops/${s.id}/report?${q()}`), api(`/shops/${s.id}/history?months=6`), api(`/shops/${s.id}/daily?${q()}`)]);
+  if (!r.hasData) return onboarding(v, s);
+  const c = r.current;
+  v.innerHTML = `${missingRates(s)}${kpis(c, r.previous)}
+    <div class="two">${cascade(c)}<div style="display:grid;gap:14px;align-content:start">${ratios(c, r.settings)}</div></div>
+    <div class="card cardgap"><h3>Suivi quotidien</h3><p class="sub">Les derniers jours de la période · <a href="#" class="lnk" data-go="daily">Voir tout le suivi</a></p>
+      <div class="sc"><table><thead><tr><th>Date</th><th>Adspend</th><th>Sales #</th><th>Sales</th><th>Cash</th><th>P/L</th><th>R-ROI</th></tr></thead><tbody>
+      ${d.days.slice(0, 5).map((x) => `<tr><td>${parseISO(x.date).toLocaleDateString('fr-FR')}</td><td>${money(x.adspend, 2)}</td><td>${x.sales}</td><td>${x.salesAmount ? money(x.salesAmount, 2) : '—'}</td><td>${x.cash ? money(x.cash, 2) : '—'}</td><td class="${cls(x.pl)}">${money(x.pl, 2)}</td><td>${xr(x.rRoi)}</td></tr>`).join('') || '<tr><td colspan="7" class="mut">Aucun jour</td></tr>'}</tbody></table></div></div>
+    <div class="card"><h3>Historique mensuel</h3><p class="sub">6 derniers mois, indépendamment de la période choisie</p><div class="sc"><table><thead><tr><th>Mois</th><th>Cmd</th><th>Vente</th><th>Ads</th><th>Produit</th><th>Charges fixes</th><th>Marge brut</th><th>Marge net</th><th>Net %</th><th>R-ROI</th></tr></thead><tbody>
+      ${[...h.months, h.total].map((x) => `<tr class="${x.month === 'Total' ? 'tot' : ''}"><td>${x.month}</td><td>${x.orders}</td><td>${money(x.vente)}</td><td>${money(x.ads)}</td><td>${money(x.produit)}</td><td>${money(x.fixes)}</td><td class="${cls(x.margeBrute)}">${money(x.margeBrute)}</td><td class="${cls(x.margeNette)}">${money(x.margeNette)}</td><td>${pct(x.pctMargeNette)}</td><td>${xr(x.rRoi)}</td></tr>`).join('')}</tbody></table></div></div>`;
+  $$('[data-go]', v).forEach((a) => a.onclick = (e) => { e.preventDefault(); state.view = a.dataset.go; render(); });
+};
+
+VIEWS.all = async (v) => {
+  const o = await api(`/overview?${q()}`), m = o.total;
+  if (!o.hasData) { v.innerHTML = '<div class="card empty"><div><b>Aucune donnée pour le moment</b>Connecte Shopify ou Google Ads dans une de tes boutiques.</div></div>'; return; }
+  const rows = [...o.shops].sort((a, b) => b.margeNette - a.margeNette);
+  v.innerHTML = `${o.currencies.length > 1 ? `<div class="warnbox">⚠ Devises différentes (${esc(o.currencies.join(', '))}) : les montants sont additionnés sans conversion.</div>` : ''}
+    ${kpis(m, o.previous)}<div class="two">${cascade(m)}<div style="display:grid;gap:14px;align-content:start">${ratios(m, null)}</div></div>
+    <div class="card"><h3>Comparatif par boutique</h3><p class="sub">Classées par marge nette</p><div class="sc"><table><thead><tr><th>Boutique</th><th>Cmd</th><th>Vente</th><th>Ads</th><th>Produit</th><th>Charges fixes</th><th>Marge brut</th><th>Marge net</th><th>Net %</th><th>R-ROI</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td><a href="#" class="lnk" data-go="${r.id}">${esc(r.name)}${r.isDemo ? ' (démo)' : ''}</a></td><td>${r.orders}</td><td>${money(r.vente)}</td><td>${money(r.ads)}</td><td>${money(r.produit)}</td><td>${money(r.fixes)}</td><td class="${cls(r.margeBrute)}">${money(r.margeBrute)}</td><td class="${cls(r.margeNette)}">${money(r.margeNette)}</td><td>${pct(r.pctMargeNette)}</td><td>${xr(r.rRoi)}</td></tr>`).join('')}
+    <tr class="tot"><td>Total</td><td>${m.orders}</td><td>${money(m.vente)}</td><td>${money(m.ads)}</td><td>${money(m.produit)}</td><td>${money(m.fixes)}</td><td class="${cls(m.margeBrute)}">${money(m.margeBrute)}</td><td class="${cls(m.margeNette)}">${money(m.margeNette)}</td><td>${pct(m.pctMargeNette)}</td><td>${xr(m.rRoi)}</td></tr></tbody></table></div></div>`;
+  $$('[data-go]', v).forEach((a) => a.onclick = (e) => { e.preventDefault(); state.shopId = Number(a.dataset.go); state.view = 'overview'; render(); });
+};
+
+VIEWS.daily = async (v) => {
+  const s = shop(), d = await api(`/shops/${s.id}/daily?${q()}`), T = d.total;
+  const cell = (r, k, unit) => r.google || r.date === 'Total' ? (unit ? money(r[k], 2) : num2(r[k]))
+    : `<input class="mini" type="number" step="${unit ? '0.01' : '1'}" min="0" data-day="${r.date}" data-k="${k}" value="${r[k] || ''}" placeholder="0">`;
+  v.innerHTML = `<div class="card"><h3>Suivi quotidien</h3><p class="sub">Adspend / impressions / clics : automatiques si Google Ads est connecté, sinon saisis-les. Rien n'est écrasé sur les jours que tu remplis.</p>
+    <div class="sc"><table><thead><tr><th>Date</th><th>Adspend</th><th>Impr.</th><th>CPM</th><th>Clics</th><th>CTR</th><th>CPC</th><th>Sales #</th><th>Sales</th><th>Cash</th><th>CPA</th><th>P/L</th><th>R-ROI</th><th>C-ROI</th><th>Note</th></tr></thead><tbody>
+    ${[T, ...d.days].map((r) => `<tr class="${r.date === 'Total' ? 'tot' : ''}"><td>${r.date === 'Total' ? 'Total' : parseISO(r.date).toLocaleDateString('fr-FR')}</td>
+      <td>${cell(r, 'adspend', true)}</td><td>${cell(r, 'impressions')}</td><td>${money(r.cpm, 2)}</td><td>${cell(r, 'clicks')}</td><td>${pct(r.ctr)}</td><td>${money(r.cpc, 2)}</td>
+      <td>${r.sales}</td><td>${r.salesAmount ? money(r.salesAmount, 2) : '—'}</td><td>${r.cash ? money(r.cash, 2) : '—'}</td><td>${money(r.cpa, 2)}</td>
+      <td class="${cls(r.pl)}">${money(r.pl, 2)}</td><td>${xr(r.rRoi)}</td><td>${xr(r.cRoi)}</td>
+      <td>${r.date === 'Total' ? '' : `<input class="note" data-day="${r.date}" data-k="note" value="${esc(r.note)}" placeholder="+ ajouter">`}</td></tr>`).join('')}</tbody></table></div>
+    <p class="sub" style="margin-top:12px">Cash collected = encaissé − remboursé (Shopify) · P/L = cash − adspend · R-ROI = sales / adspend · C-ROI = cash / adspend.</p></div>`;
+  $$('[data-day]', v).forEach((i) => i.onchange = async () => {
+    const body = i.dataset.k === 'note' ? { note: i.value }
+      : Object.fromEntries($$(`[data-day="${i.dataset.day}"][data-k]:not(.note)`, v).map((x) => [x.dataset.k, x.value || 0]));
+    try { await api(`/shops/${s.id}/daily/${i.dataset.day}`, 'PUT', body); renderView(); } catch (e) { alert(e.message); }
+  });
+};
+
+const CATS = { tools: 'Outils', apps: 'Applications', other: 'Autres charges fixes', ads: 'Publicité hors Google Ads', vat: 'TVA déductible' };
+VIEWS.expenses = async (v) => {
+  const s = shop(), list = await api(`/shops/${s.id}/expenses`), cm = iso(today()).slice(0, 7);
+  v.innerHTML = `<div class="card cardgap"><h3>Ajouter une charge</h3><p class="sub">Facultatif. La pub Google Ads est importée toute seule. Une charge « chaque mois » est proratisée au nombre de jours de la période affichée.</p>
+    <form class="frow" id="ef"><label class="f">Catégorie<select name="category">${Object.entries(CATS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+    <label class="f">Libellé<input name="label" placeholder="Klaviyo, Wetrack…" required></label>
+    <label class="f">Montant<input name="amount" type="number" step="0.01" min="0" required style="width:120px"></label>
+    <label class="f">À partir du mois<input type="month" name="month" value="${cm}" required></label>
+    <label class="f" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="recurring" checked> chaque mois</label>
+    <button class="btn pri">Ajouter</button></form><div class="err" id="ee"></div></div>
     ${Object.entries(CATS).map(([k, l]) => { const rows = list.filter((e) => e.category === k); if (!rows.length) return '';
-      return `<div class="card scroll"><h2>${l} <span class="mute">· ${money(rows.reduce((t, e) => t + e.amount, 0), 2)}</span></h2><table><tbody>
-      ${rows.map((e) => `<tr><td style="text-align:left">${esc(e.label)}</td><td class="mute">${e.recurring ? 'chaque mois depuis ' + e.month : e.month}</td><td>${money(e.amount, 2)}</td><td><button class="btn sec" data-d="${e.id}">✕</button></td></tr>`).join('')}</tbody></table></div>`; }).join('')}`;
+      return `<div class="card cardgap"><h3>${l} <span class="mut">· ${money(rows.reduce((t, e) => t + e.amount, 0), 2)}</span></h3><div class="sc"><table><tbody>
+      ${rows.map((e) => `<tr><td>${esc(e.label)}</td><td class="mut">${e.recurring ? 'chaque mois depuis ' + e.month : e.month}</td><td>${money(e.amount, 2)}</td><td><button class="btn ghost" data-d="${e.id}" aria-label="Supprimer">✕</button></td></tr>`).join('')}</tbody></table></div></div>`; }).join('') || '<div class="card empty"><div><b>Aucune charge</b>Tout reste à zéro tant que tu n\'en ajoutes pas.</div></div>'}`;
   $('#ef').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target;
-    try { await api(`/shops/${state.shopId}/expenses`, 'POST', { month: f.month.value, category: f.category.value, label: f.label.value, amount: f.amount.value, recurring: f.recurring.checked }); depenses(v); }
+    try { await api(`/shops/${s.id}/expenses`, 'POST', { month: f.month.value, category: f.category.value, label: f.label.value, amount: f.amount.value, recurring: f.recurring.checked }); renderView(); }
     catch (er) { $('#ee').textContent = er.message; }
   };
-  v.querySelectorAll('[data-d]').forEach((b) => b.onclick = async () => { await api(`/shops/${state.shopId}/expenses/${b.dataset.d}`, 'DELETE'); depenses(v); });
-}
+  $$('[data-d]', v).forEach((b) => b.onclick = async () => { await api(`/shops/${s.id}/expenses/${b.dataset.d}`, 'DELETE'); renderView(); });
+};
 
-async function produits(v) {
-  const list = await api(`/shops/${state.shopId}/products`);
-  v.innerHTML = `<div class="card"><h2>Coût d'achat par produit (SKU)</h2>
-    <p class="mute">Le coût est récupéré automatiquement depuis le champ « Coût par article » de Shopify. Si absent, indique-le ici (la valeur saisie a priorité). Sans coût, le % de coût par défaut des Réglages s'applique.</p>
-    <div class="scroll"><table><thead><tr><th>SKU</th><th>Produit</th><th>Prix vente</th><th>Coût Shopify</th><th>Coût manuel</th><th>Vendus</th></tr></thead><tbody>
-    ${list.map((p) => `<tr><td>${esc(p.sku)}</td><td style="text-align:left">${esc(p.title)}</td><td>${money(p.price, 2)}</td><td>${p.shopifyCost ? money(p.shopifyCost, 2) : '<span class="bad">manquant</span>'}</td>
-      <td><input type="number" step="0.01" min="0" style="width:90px" data-sku="${esc(p.sku)}" value="${p.overrideCost ?? ''}" placeholder="auto"></td><td>${p.sold}</td></tr>`).join('') || '<tr><td colspan=6 class="mute">Synchronise ta boutique pour voir les produits vendus</td></tr>'}</tbody></table></div></div>`;
-  v.querySelectorAll('[data-sku]').forEach((i) => i.onchange = async () => {
-    try { await api(`/shops/${state.shopId}/products/${encodeURIComponent(i.dataset.sku)}`, 'PUT', { cost: i.value === '' ? null : i.value }); } catch (e) { alert(e.message); }
+VIEWS.products = async (v) => {
+  const s = shop(), list = await api(`/shops/${s.id}/products`);
+  v.innerHTML = `<div class="card"><h3>Coût d'achat par produit (SKU)</h3><p class="sub">Le coût vient du champ « Coût par article » de Shopify. S'il manque, indique-le ici : ta valeur est prioritaire. Sans coût, le % par défaut des Réglages s'applique (0 si non défini).</p>
+    <div class="sc"><table><thead><tr><th>SKU</th><th class="tl">Produit</th><th>Prix de vente</th><th>Coût Shopify</th><th>Coût manuel</th><th>Vendus</th></tr></thead><tbody>
+    ${list.map((p) => `<tr><td>${esc(p.sku)}</td><td class="tl">${esc(p.title)}</td><td>${money(p.price, 2)}</td><td>${p.shopifyCost ? money(p.shopifyCost, 2) : '<span class="neg">manquant</span>'}</td>
+      <td><input type="number" step="0.01" min="0" class="mini" data-sku="${esc(p.sku)}" value="${p.overrideCost ?? ''}" placeholder="auto"></td><td>${p.sold}</td></tr>`).join('') || '<tr><td colspan="6" class="mut">Aucun produit vendu pour l\'instant. Connecte Shopify pour les voir.</td></tr>'}</tbody></table></div></div>`;
+  $$('[data-sku]', v).forEach((i) => i.onchange = async () => {
+    try { await api(`/shops/${s.id}/products/${encodeURIComponent(i.dataset.sku)}`, 'PUT', { cost: i.value === '' ? null : i.value }); } catch (e) { alert(e.message); }
   });
-}
+};
 
-function connexions(v) {
+/* Connexions : Shopify + Google Ads en étapes */
+const GSTEPS = ['Autoriser', 'Compte', 'Historique', 'Terminé'];
+const GLOGO = '<svg width="34" height="34" viewBox="0 0 48 48"><path fill="#4285F4" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.1 1.4-4.9 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.4 42.6 14.5 48 24 48z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-2.9-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.1z"/><path fill="#EA4335" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.7 6c4.5-4.2 6.6-10.3 6.6-17.4z"/></svg>';
+VIEWS.connections = async (v) => {
   const s = shop();
-  v.innerHTML = `<div class="card"><h2>Shopify ${s.shopifyConnected ? '<span class="pill good">connecté</span>' : ''}</h2>
-    <ol class="mute"><li>Shopify admin → Paramètres → Applications → <i>Développer des applications</i> → Créer une application</li>
-    <li>Droits Admin API : <code>read_orders</code> (+ <code>read_all_orders</code> pour &gt; 60 jours), <code>read_products</code>, <code>read_inventory</code></li>
-    <li>Installer, puis copier le <i>jeton d'accès Admin API</i> (shpat_…)</li></ol>
-    <form class="row" id="sf"><label>Domaine<input name="d" placeholder="ma-boutique.myshopify.com" value="${esc(s.shopifyDomain || '')}"></label>
-    <label>Jeton Admin API<input name="t" type="password" autocomplete="off" placeholder="${s.shopifyConnected ? '•••• enregistré' : 'shpat_…'}"></label>
-    <button class="btn">Enregistrer & synchroniser</button>${s.shopifyConnected ? '<button type="button" class="btn sec" id="sd">Déconnecter</button>' : ''}</form></div>
-    <div class="card"><h2>Google Ads ${s.gadsConnected ? '<span class="pill good">connecté</span>' : ''}</h2>
-    ${state.me.googleConfigured ? '' : '<p class="err">Le serveur n\'a pas GOOGLE_CLIENT_ID / SECRET / DEVELOPER_TOKEN configurés (voir README).</p>'}
-    <form class="row" id="gf"><label>ID client Google Ads (10 chiffres)<input name="c" placeholder="123-456-7890" value="${esc(s.gadsCustomerId || '')}"></label>
-    <label>ID compte manager (optionnel)<input name="l" value="${esc(s.gadsLoginCustomerId || '')}"></label><button class="btn sec">Enregistrer</button></form>
-    <div class="row"><a href="/api/shops/${s.id}/google/connect"><button class="btn" ${state.me.googleConfigured && s.gadsCustomerId ? '' : 'disabled'}>${s.gadsConnected ? 'Reconnecter' : 'Se connecter à'} Google</button></a>
-    ${s.gadsConnected ? '<button class="btn sec" id="gd">Déconnecter</button>' : ''}</div>
-    <p class="mute">Les dépenses quotidiennes sont importées en lecture seule. Enregistre d'abord l'ID client, puis connecte Google.</p></div>`;
-  const patch = async (b) => { state.shops = state.shops.map((x) => x.id === s.id ? { ...x } : x); await api(`/shops/${s.id}`, 'PATCH', b); state.shops = await api('/shops'); };
+  const gstep = !s.gadsConnected ? 1 : !s.gadsCustomerId ? 2 : !s.gadsImported ? 3 : 4;
+  v.innerHTML = `<div class="card cardgap" style="max-width:800px"><div style="display:flex;gap:10px;align-items:center;margin-bottom:6px"><h3 style="font-size:17px;margin:0">Shopify</h3>${s.shopifyConnected ? '<span class="pill g">connecté</span>' : ''}</div>
+    <p class="sub">Ventes, remboursements, encaissements et coût d'achat. Accès en <b>lecture seule</b> (garanti par Shopify).</p>
+    <details class="how"><summary>Comment obtenir le jeton ?</summary><ol><li>Admin Shopify → Paramètres → Applications → <i>Développer des applications</i> → Créer une application</li>
+      <li>Droits Admin API : <code>read_orders</code> (+ <code>read_all_orders</code> au-delà de 60 jours), <code>read_products</code>, <code>read_inventory</code></li><li>Installer l'application, puis copier le <i>jeton d'accès Admin API</i> (shpat_…)</li></ol></details>
+    <form class="frow" id="sf"><label class="f">Domaine<input name="d" placeholder="ma-boutique.myshopify.com" value="${esc(s.shopifyDomain || '')}"></label>
+      <label class="f">Jeton Admin API<input name="t" type="password" autocomplete="off" placeholder="${s.shopifyConnected ? '•••• enregistré' : 'shpat_…'}"></label>
+      <button class="btn pri">Enregistrer et importer</button>${s.shopifyConnected ? '<button type="button" class="btn ghost" id="sd">Déconnecter</button>' : ''}</form><div class="err" id="se"></div></div>
+    <div class="card" style="max-width:800px"><div style="display:flex;gap:12px;align-items:center;margin-bottom:6px">${GLOGO}<div><h3 style="font-size:17px;margin:0">Google Ads ${gstep === 4 ? '<span class="pill g">connecté</span>' : ''}</h3><p class="sub" style="margin:0">Dépenses, impressions et clics jour par jour</p></div></div>
+      <div class="stepper">${GSTEPS.map((l, i) => `<div class="s ${i + 1 === gstep ? 'on' : i + 1 < gstep ? 'ok' : ''}"><i>${i + 1 < gstep ? '✓' : i + 1}</i>${l}</div>`).join('<div class="ln"></div>')}</div>
+      <div id="gbody"></div></div>`;
   $('#sf').onsubmit = async (e) => {
-    e.preventDefault(); const f = e.target;
-    try { await patch({ shopifyDomain: f.d.value, ...(f.t.value ? { shopifyToken: f.t.value } : {}) });
+    e.preventDefault(); const f = e.target; $('#se').textContent = '';
+    try {
+      await api(`/shops/${s.id}`, 'PATCH', { shopifyDomain: f.d.value, ...(f.t.value ? { shopifyToken: f.t.value } : {}) });
       const x = await api(`/shops/${s.id}/sync`, 'POST', { days: 180 }); state.shops = await api('/shops');
-      if (x.errors.length) alert(x.errors.join('\n')); else state.tab = 'dashboard'; render(); } catch (er) { alert(er.message); }
+      if (x.errors.length) { $('#se').textContent = x.errors.join(' · '); } else { state.view = 'overview'; render(); }
+    } catch (er) { $('#se').textContent = er.message; }
   };
-  $('#gf').onsubmit = async (e) => { e.preventDefault(); try { await patch({ gadsCustomerId: e.target.c.value, gadsLoginCustomerId: e.target.l.value }); render(); } catch (er) { alert(er.message); } };
-  $('#sd')?.addEventListener('click', async () => { await patch({ disconnectShopify: true }); render(); });
-  $('#gd')?.addEventListener('click', async () => { await patch({ disconnectGoogle: true }); render(); });
+  $('#sd')?.addEventListener('click', async () => { await api(`/shops/${s.id}`, 'PATCH', { disconnectShopify: true }); state.shops = await api('/shops'); renderView(); });
+  googleStep(gstep, s);
+};
+
+async function googleStep(step, s) {
+  const b = $('#gbody'), patch = async (body) => { await api(`/shops/${s.id}`, 'PATCH', body); state.shops = await api('/shops'); renderView(); };
+  if (step === 1) {
+    const ok = state.me.googleConfigured;
+    b.innerHTML = `<div class="perm"><div><i>✓</i><span>L'app n'envoie que des requêtes de <b>lecture</b> (coût, impressions, clics) et ne modifie jamais tes campagnes.</span></div>
+      <div><i>✓</i><span>Pour une garantie technique totale, connecte un utilisateur Google Ads au rôle <b>« Lecture seule »</b> (Administration → Accès et sécurité).</span></div>
+      <div><i>✓</i><span>Tu peux déconnecter à tout moment.</span></div></div>
+      ${ok ? '' : '<div class="warnbox">Le serveur n\'a pas encore les clés Google (jeton développeur + identifiants OAuth, voir le README). En attendant, saisis tes dépenses à la main dans « Suivi quotidien ».</div>'}
+      <button class="gbtn" id="gAuth" ${ok ? '' : 'disabled'}>${GLOGO.replace('width="34" height="34"', 'width="18" height="18"')}Se connecter avec Google</button>
+      <div class="note">ⓘ Tu es redirigé vers Google pour autoriser l'accès, puis ramené ici automatiquement. Aucun identifiant à copier.</div>`;
+    $('#gAuth').onclick = () => { location.href = `/api/shops/${s.id}/google/connect`; };
+  } else if (step === 2) {
+    b.innerHTML = '<p class="mut">Recherche de tes comptes publicitaires…</p>';
+    try {
+      const accs = await api(`/shops/${s.id}/google/accounts`); let pick = null;
+      b.innerHTML = `<p class="mut" style="margin-top:0">Compte Google autorisé. Choisis le compte publicitaire de <b style="color:var(--ink)">cette boutique</b> :</p>
+        <div style="display:grid;gap:8px" id="al">${accs.map((a, i) => `<div class="acc" data-i="${i}"><div class="rd"></div><div class="sp"><b>${esc(a.name)}</b><small>ID ${fmtId(a.id)} · ${esc(a.currency || '')}${a.via ? ' · via ' + esc(a.via) : ''}</small></div></div>`).join('') || '<div class="empty"><div><b>Aucun compte publicitaire accessible</b>Ce compte Google n\'a accès à aucun compte Google Ads actif.</div></div>'}</div>
+        <div class="row-actions" style="margin-top:14px"><button class="btn ghost" id="gOther">Utiliser un autre compte Google</button><span class="sp" style="flex:1"></span><button class="btn pri" id="gNext" disabled>Continuer</button></div>`;
+      $$('.acc', b).forEach((el) => el.onclick = () => { pick = accs[+el.dataset.i]; $$('.acc', b).forEach((x) => x.classList.toggle('sel', x === el)); $('#gNext').disabled = false; });
+      $('#gNext').onclick = () => patch({ gadsCustomerId: pick.id, gadsLoginCustomerId: pick.loginCustomerId || '' });
+      $('#gOther').onclick = () => patch({ disconnectGoogle: true });
+    } catch (e) {
+      b.innerHTML = `<div class="err">${esc(e.message)}</div><div class="row-actions"><button class="btn" id="gRetry">Réessayer</button><button class="btn ghost" id="gOther">Se déconnecter de Google</button></div>`;
+      $('#gRetry').onclick = () => renderView(); $('#gOther').onclick = () => patch({ disconnectGoogle: true });
+    }
+  } else if (step === 3) {
+    let days = 90;
+    b.innerHTML = `<p style="margin-top:0">Compte <b>${fmtId(s.gadsCustomerId)}</b>. Quelle période d'historique importer ?</p>
+      <div class="seg" id="seg">${[[30, '30 jours'], [90, '90 jours'], [180, '6 mois'], [365, '12 mois']].map(([d, l]) => `<button type="button" data-d="${d}" class="${d === days ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="note">ⓘ Ensuite la synchro se fait toute seule toutes les 6 h. Les jours saisis à la main ne sont jamais écrasés.</div><div class="err" id="ge"></div>
+      <div class="row-actions" style="margin-top:14px"><button class="btn ghost" id="gBack">Changer de compte</button><span style="flex:1"></span><button class="btn pri" id="gGo">Importer</button></div>`;
+    $$('#seg button').forEach((x) => x.onclick = () => { days = +x.dataset.d; $$('#seg button').forEach((y) => y.classList.toggle('on', y === x)); });
+    $('#gBack').onclick = () => patch({ gadsCustomerId: '', gadsLoginCustomerId: '' });
+    $('#gGo').onclick = async (e) => {
+      e.target.disabled = true; e.target.textContent = 'Import en cours…';
+      try { const x = await api(`/shops/${s.id}/sync`, 'POST', { days }); state.shops = await api('/shops'); if (x.errors.length) { $('#ge').textContent = x.errors.join(' · '); e.target.disabled = false; e.target.textContent = 'Réessayer'; } else renderView(); }
+      catch (er) { $('#ge').textContent = er.message; e.target.disabled = false; e.target.textContent = 'Réessayer'; }
+    };
+  } else {
+    b.innerHTML = `<div class="status">✓ Google Ads connecté · compte ${fmtId(s.gadsCustomerId)}</div>
+      <p class="sub" style="margin-top:10px">${s.lastSyncAt ? 'Dernière synchro : ' + new Date(s.lastSyncAt).toLocaleString('fr-FR') : ''}${s.lastSyncError ? `<br><span class="err">${esc(s.lastSyncError)}</span>` : ''}</p>
+      <div class="row-actions"><button class="btn" id="gSync">Synchroniser maintenant</button><button class="btn ghost" id="gChg">Changer de compte</button><span style="flex:1"></span><button class="btn ghost" id="gOff" style="color:var(--bad)">Déconnecter</button></div>`;
+    $('#gSync').onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'Synchronisation…'; try { await api(`/shops/${s.id}/sync`, 'POST', {}); } catch { /* affiché via lastSyncError */ } state.shops = await api('/shops'); renderView(); };
+    $('#gChg').onclick = () => patch({ gadsCustomerId: '', gadsLoginCustomerId: '' });
+    $('#gOff').onclick = () => confirm('Déconnecter Google Ads ? Les données déjà importées sont conservées.') && patch({ disconnectGoogle: true });
+  }
 }
 
-function reglages(v) {
-  const s = shop();
-  v.innerHTML = `<div class="card"><h2>Hypothèses de calcul</h2><form id="rf">
-    <div class="row"><label>Nom<input name="name" value="${esc(s.name)}"></label></div>
-    <div class="row"><label>Frais de paiement (%)<input name="feePct" type="number" step="0.01" min="0" value="${s.feePct}"></label>
-    <label>Frais fixes / commande<input name="feeFixed" type="number" step="0.01" min="0" value="${s.feeFixed}"></label>
-    <label>Livraison / commande (ajoutée au produit)<input name="shippingCost" type="number" step="0.01" min="0" value="${s.shippingCost}"></label>
-    <label>Taux TVA (%)<input name="vatRate" type="number" step="0.1" min="0" max="100" value="${s.vatRate}"></label>
-    <label>Taux IS (%)<input name="taxRate" type="number" step="0.1" min="0" max="100" value="${s.taxRate}"></label>
-    <label>Coût produit par défaut (% du prix)<input name="defaultCogsPct" type="number" step="0.1" min="0" max="100" value="${s.defaultCogsPct}"></label></div>
-    <button class="btn">Enregistrer</button></form></div>
-    <div class="card"><button class="btn danger" id="del">Supprimer cette boutique</button></div>`;
+VIEWS.settings = async (v) => {
+  const s = shop(), val = (n) => (n ? n : '');
+  v.innerHTML = `<div class="card cardgap" style="max-width:800px"><h3>Hypothèses de calcul</h3><p class="sub">Rien n'est imposé : un champ vide vaut 0 et la ligne correspondante n'est pas calculée. La devise (${esc(s.currency)}) vient de Shopify.</p>
+    <form id="rf"><div class="frow"><label class="f">Nom<input name="name" value="${esc(s.name)}"></label></div>
+    <div class="frow"><label class="f">Frais de paiement (%)<input name="feePct" type="number" step="0.01" min="0" max="100" value="${val(s.feePct)}" placeholder="non défini"></label>
+    <label class="f">Frais fixes / commande<input name="feeFixed" type="number" step="0.01" min="0" value="${val(s.feeFixed)}" placeholder="non défini"></label>
+    <label class="f">Livraison / commande (ajoutée au produit)<input name="shippingCost" type="number" step="0.01" min="0" value="${val(s.shippingCost)}" placeholder="non défini"></label></div>
+    <div class="frow"><label class="f">Coût produit par défaut (% du prix)<input name="defaultCogsPct" type="number" step="0.1" min="0" max="100" value="${val(s.defaultCogsPct)}" placeholder="non défini"></label>
+    <label class="f">Taux de TVA (%)<input name="vatRate" type="number" step="0.1" min="0" max="100" value="${val(s.vatRate)}" placeholder="non défini"></label>
+    <label class="f">Taux d'IS (%)<input name="taxRate" type="number" step="0.1" min="0" max="100" value="${val(s.taxRate)}" placeholder="non défini"></label></div>
+    <div class="err" id="re"></div><button class="btn pri">Enregistrer</button></form></div>
+    <div class="card" style="max-width:800px"><h3>Zone sensible</h3><p class="sub">Supprime cette boutique et toutes ses données de cette app (ta boutique Shopify n'est pas touchée).</p><button class="btn" id="del" style="color:var(--bad)">Supprimer cette boutique</button></div>`;
   $('#rf').onsubmit = async (e) => {
-    e.preventDefault(); const f = e.target;
-    try { await api(`/shops/${s.id}`, 'PATCH', { name: f.name.value, feePct: f.feePct.value, feeFixed: f.feeFixed.value, shippingCost: f.shippingCost.value, defaultCogsPct: f.defaultCogsPct.value, vatRate: f.vatRate.value, taxRate: f.taxRate.value });
-      state.shops = await api('/shops'); state.tab = 'dashboard'; render(); } catch (er) { alert(er.message); }
+    e.preventDefault(); const f = e.target, n = (k) => f[k].value === '' ? 0 : f[k].value;
+    try { await api(`/shops/${s.id}`, 'PATCH', { name: f.name.value, feePct: n('feePct'), feeFixed: n('feeFixed'), shippingCost: n('shippingCost'), defaultCogsPct: n('defaultCogsPct'), vatRate: n('vatRate'), taxRate: n('taxRate') });
+      state.shops = await api('/shops'); state.view = 'overview'; render(); } catch (er) { $('#re').textContent = er.message; }
   };
-  $('#del').onclick = async () => { if (confirm('Supprimer définitivement cette boutique et ses données ?')) { await api(`/shops/${s.id}`, 'DELETE'); boot(); } };
-}
+  $('#del').onclick = async () => { if (confirm('Supprimer définitivement cette boutique et ses données ?')) { await api(`/shops/${s.id}`, 'DELETE'); state.shopId = null; boot(); } };
+};
 
 boot();
