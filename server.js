@@ -1,6 +1,7 @@
 const express = require('express');
 const path = require('node:path');
-const { openDb } = require('./lib/db');
+const { openDb, tx } = require('./lib/db');
+const { parseAdsCsv } = require('./lib/adscsv');
 const { encrypt, decrypt, sign, hashPassword, verifyPassword } = require('./lib/crypto');
 const { compare, monthlyReport, dailyReport, consolidate, addDays, diffDays } = require('./lib/profit');
 const { syncShop } = require('./lib/sync');
@@ -11,7 +12,7 @@ const { DOMAIN_RE } = require('./lib/shopify');
 function createApp(db) {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '100kb' }));
+  app.use(express.json({ limit: '3mb' }));   // assez pour un export Google Ads d'un an par campagne et par jour
   app.use((req, res, next) => {
     res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin' });
     next();
@@ -163,6 +164,20 @@ function createApp(db) {
       db.prepare('UPDATE shops SET gads_refresh_token=? WHERE id=?').run(encrypt(tok.refresh_token), shop.id);
       res.redirect('/#connexions');
     } catch (e) { res.status(400).send('Erreur Google : ' + String(e.message).replace(/[<>&]/g, '')); }
+  });
+
+  // Import d'un export CSV téléchargé depuis Google Ads (aucune connexion au compte Google)
+  app.post('/api/shops/:id/google/import-csv', auth, ownShop, (req, res) => {
+    const text = req.body?.csv;
+    if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ error: 'Fichier vide' });
+    let p;
+    try { p = parseAdsCsv(text); } catch (e) { return res.status(400).json({ error: e.message }); }
+    const keptManual = db.prepare(`SELECT COUNT(*) n FROM ad_spend WHERE shop_id=? AND source='manual' AND date BETWEEN ? AND ?`).get(req.shop.id, p.from, p.to).n;
+    tx(db, () => {
+      const up = db.prepare(`INSERT OR REPLACE INTO ad_spend (shop_id,date,source,cost,clicks,impressions,conv_value) VALUES (?,?,'google',?,?,?,0)`);
+      for (const r of p.rows) up.run(req.shop.id, r.date, r.cost, r.clicks, r.impressions);
+    });
+    res.json({ days: p.rows.length, from: p.from, to: p.to, ...p.totals, skipped: p.skipped, keptManual, hasClicks: p.hasClicks, hasImpressions: p.hasImpressions });
   });
 
   app.get('/api/shops/:id/google/accounts', auth, ownShop, async (req, res) => {

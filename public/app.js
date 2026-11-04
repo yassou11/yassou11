@@ -387,9 +387,37 @@ VIEWS.connections = async (v) => {
         ? `<label class="f">Client ID<input name="cid" autocomplete="off" data-lpignore="true" data-1p-ignore value="${esc(s.shopifyClientId || '')}"></label><label class="f">Client secret<input name="cs" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore placeholder="${s.shopifyConnected ? '•••• enregistré' : ''}"></label>`
         : `<label class="f">Jeton Admin API<input name="t" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore placeholder="${s.shopifyConnected ? '•••• enregistré' : 'shpat_…'}"></label>`}
       <button class="btn pri">Enregistrer et importer</button>${s.shopifyConnected ? '<button type="button" class="btn ghost" id="sd">Déconnecter</button>' : ''}</form><div class="err" id="se"></div></div>
-    <div class="card" style="max-width:800px"><div style="display:flex;gap:12px;align-items:center;margin-bottom:6px">${GLOGO}<div><h3 style="font-size:17px;margin:0">Google Ads ${gstep === 4 ? '<span class="pill g">connecté</span>' : ''}</h3><p class="sub" style="margin:0">Dépenses, impressions et clics jour par jour</p></div></div>
+    <div class="card cardgap" style="max-width:800px"><div style="display:flex;gap:12px;align-items:center;margin-bottom:6px">${GLOGO}<div><h3 style="font-size:17px;margin:0">Google Ads · import d'un export <span class="pill g">le plus simple</span></h3>
+      <p class="sub" style="margin:0">Aucune connexion à ton compte Google : tu télécharges un fichier depuis Google Ads et tu le déposes ici. <b>Zéro risque pour ton compte.</b></p></div></div>
+      <details class="how" open><summary>Comment exporter depuis Google Ads ?</summary><ol>
+        <li>Dans Google Ads, ouvre <b>Campagnes</b> et règle la période (par exemple « 30 derniers jours » ou toute la période voulue).</li>
+        <li>Clique sur <b>Segmenter</b> → <b>Heure</b> → <b>Jour</b> : une ligne par jour.</li>
+        <li>Vérifie que les colonnes <b>Coût</b>, <b>Impr.</b> et <b>Clics</b> sont affichées (bouton « Colonnes »).</li>
+        <li>Clique sur l'icône <b>Télécharger</b> → <b>.csv</b>, puis dépose le fichier ci-dessous.</li></ol>
+        <p class="sub" style="margin-top:8px">Les libellés exacts peuvent varier selon ta langue. Les lignes de titre et de total sont ignorées, plusieurs campagnes par jour sont additionnées, et tu peux refaire l'import quand tu veux : les jours déjà importés sont remplacés. Les montants sont pris tels quels : ton compte Google Ads doit être dans la même devise que ta boutique.</p></details>
+      <div class="frow"><label class="f">Fichier exporté (.csv)<input type="file" id="csvFile" accept=".csv,.tsv,.txt,text/csv"></label><button class="btn pri" id="csvGo">Importer</button></div>
+      <div id="csvOut" class="sub"></div></div>
+    <div class="card" style="max-width:800px"><div style="display:flex;gap:12px;align-items:center;margin-bottom:6px">${GLOGO}<div><h3 style="font-size:17px;margin:0">Google Ads · connexion automatique <span class="pill">avancé</span> ${gstep === 4 ? '<span class="pill g">connecté</span>' : ''}</h3><p class="sub" style="margin:0">Optionnel : demande une configuration Google Cloud (voir le README)</p></div></div>
       <div class="stepper">${GSTEPS.map((l, i) => `<div class="s ${i + 1 === gstep ? 'on' : i + 1 < gstep ? 'ok' : ''}"><i>${i + 1 < gstep ? '✓' : i + 1}</i>${l}</div>`).join('<div class="ln"></div>')}</div>
       <div id="gbody"></div></div>`;
+  $('#csvGo').onclick = async (e) => {
+    const out = $('#csvOut'), file = $('#csvFile').files[0];
+    if (!file) { out.innerHTML = '<span class="neg">Choisis d\'abord le fichier téléchargé depuis Google Ads.</span>'; return; }
+    e.target.disabled = true; out.textContent = 'Import en cours…';
+    try {
+      const buf = await file.arrayBuffer(), u = new Uint8Array(buf);
+      const enc = u[0] === 0xFF && u[1] === 0xFE ? 'utf-16le' : u[0] === 0xFE && u[1] === 0xFF ? 'utf-16be' : 'utf-8';   // « Excel .csv » de Google Ads = UTF-16
+      const r = await api(`/shops/${s.id}/google/import-csv`, 'POST', { csv: new TextDecoder(enc).decode(buf) });
+      const d = (x) => parseISO(x).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+      out.innerHTML = `<span class="pos">✓ ${r.days} jour${r.days > 1 ? 's' : ''} importé${r.days > 1 ? 's' : ''} (${d(r.from)} → ${d(r.to)})</span> · dépenses <b>${money(r.cost, 2)}</b>${r.hasImpressions ? ` · ${num2(r.impressions)} impressions` : ''}${r.hasClicks ? ` · ${num2(r.clicks)} clics` : ''}
+        ${!r.hasImpressions || !r.hasClicks ? '<br>ℹ️ Colonnes manquantes (' + [!r.hasImpressions && 'Impr.', !r.hasClicks && 'Clics'].filter(Boolean).join(', ') + ') : ajoute-les dans Google Ads pour avoir CPM, CTR et CPC.' : ''}
+        ${r.keptManual ? `<br>⚠ ${r.keptManual} jour${r.keptManual > 1 ? 's avaient' : ' avait'} déjà une pub saisie à la main (conservée, elle s'ajoute). Si c'était la même pub Google, supprime-la pour éviter un double compte.` : ''}
+        <br><a href="#" class="lnk" id="csvSee">Voir dans la Vue d'ensemble</a>`;
+      $('#csvSee').onclick = (ev) => { ev.preventDefault(); state.range = { from: r.from, to: r.to, preset: 'Personnalisé' }; saveRange(); state.view = 'overview'; render(); };
+      state.shops = await api('/shops');
+    } catch (er) { out.innerHTML = `<span class="neg">${esc(er.message)}</span>`; }
+    e.target.disabled = false;
+  };
   $$('#shmode button').forEach((x) => x.onclick = () => { state.shMode = x.dataset.m; renderView(); });
   $('#sf').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target; $('#se').textContent = '';

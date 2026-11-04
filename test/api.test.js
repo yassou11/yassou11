@@ -42,3 +42,25 @@ test('un taux > 100 % ou un pourcentage sur la TVA est refusé', async () => {
   assert.equal((await call('POST', `/shops/${shop}/expenses`, { month: '2026-11', category: 'vat', label: 'X', amount: 5, unit: 'pct' })).status, 400);
   close();
 });
+
+test('import CSV Google Ads : jours importés, remplacés à la réimportation, comptés dans la vue d\'ensemble', async () => {
+  const { call, close } = await boot();
+  await call('POST', '/signup', { email: 'a@b.co', password: 'password1' });
+  const shop = (await call('POST', '/shops', { name: 'S' })).body.id;
+  const csv = 'Rapport\nJour;Coût;Impr.;Clics\n2026-10-23;13,41;3 180;100\n2026-10-24;20,00;4 000;120\nTotal;33,41;7 180;220';
+  const r1 = await call('POST', `/shops/${shop}/google/import-csv`, { csv });
+  assert.equal(r1.status, 200);
+  assert.equal(r1.body.days, 2); assert.equal(r1.body.cost, 33.41); assert.equal(r1.body.skipped, 1);
+
+  const rep = (await call('GET', `/shops/${shop}/report?from=2026-10-01&to=2026-10-31`)).body.current;
+  assert.equal(rep.adsGoogle, 33.41); assert.equal(rep.clicks, 220); assert.equal(rep.impressions, 7180);
+
+  // réimport avec un chiffre corrigé : remplacé, pas doublé
+  await call('POST', `/shops/${shop}/google/import-csv`, { csv: 'Jour;Coût;Impr.;Clics\n2026-10-23;10,00;3 000;90' });
+  const rep2 = (await call('GET', `/shops/${shop}/report?from=2026-10-01&to=2026-10-31`)).body.current;
+  assert.equal(rep2.adsGoogle, 30);                       // 10 (corrigé) + 20 (inchangé)
+
+  assert.equal((await call('POST', `/shops/${shop}/google/import-csv`, { csv: 'n importe quoi' })).status, 400);
+  assert.equal((await call('POST', `/shops/${shop}/google/import-csv`, {})).status, 400);
+  close();
+});
