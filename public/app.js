@@ -91,7 +91,7 @@ function render() {
       ${state.shops.map((s) => `<option value="${s.id}" ${s.id === state.shopId ? 'selected' : ''}>${esc(s.name)}${s.isDemo ? ' (démo)' : ''}</option>`).join('')}</select></div>
       <div class="sidelinks"><button id="add">+ Boutique</button><button id="demo">Essayer la démo</button></div></div>
     ${state.shops.length ? `<nav class="menu">${nav.map(([k, ic, l]) => `<a href="#" data-v="${k}" class="${state.view === k || (all && k === 'overview') ? 'on' : ''}"><span class="ic">${ic}</span>${l}</a>`).join('')}</nav>` : ''}
-    <div class="foot">${esc(state.me.email)} · <a href="#" class="lnk" id="out">Déconnexion</a></div></aside>
+    <div class="foot">${esc(state.me.email)} · <a href="#" class="lnk" id="out">Déconnexion</a><br><span class="mut">version ${esc(state.me.version || 'ancienne')}</span></div></aside>
     <main>${state.shops.length ? `<div class="top"><h1>${all ? 'Toutes les boutiques' : TITLES[state.view]}</h1><span class="sp"></span>
       <div class="dr" id="drWrap" style="${all || RANGE_VIEWS.includes(state.view) ? '' : 'display:none'}">
         <button class="btn drbtn" id="drBtn"><span>📅 <b id="drLabel"></b></span><span class="mut" id="drDays"></span></button>

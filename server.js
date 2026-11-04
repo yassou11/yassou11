@@ -72,7 +72,7 @@ function createApp(db) {
   });
   app.get('/api/me', auth, (req, res) => {
     const u = db.prepare('SELECT email FROM users WHERE id=?').get(req.uid);
-    res.json({ email: u.email, googleConfigured: gads.configured() });
+    res.json({ email: u.email, googleConfigured: gads.configured(), version: require('./package.json').version });
   });
 
   // ---------- boutiques ----------
@@ -271,7 +271,14 @@ if (require.main === module) {
   const db = openDb(process.env.DB_PATH || path.join(__dirname, 'data', 'app.db'));
   const app = createApp(db);
   const port = process.env.PORT || 3000;
-  app.listen(port, () => console.log(`Shop Profit sur http://localhost:${port}`));
+  const server = app.listen(port, () => console.log(`Shop Profit v${require('./package.json').version} sur http://localhost:${port}  (dossier : ${__dirname})`));
+  server.on('error', (e) => {
+    if (e.code === 'EADDRINUSE') {
+      console.error(`\n⚠ Le port ${port} est déjà utilisé : une AUTRE copie de l'app tourne encore (autre fenêtre du Terminal ?).\n  Ferme-la avec Ctrl + C (ou quitte le Terminal avec Cmd + Q), puis relance : node server.js\n  Sinon, lance celle-ci sur un autre port : PORT=3001 node server.js\n`);
+      process.exit(1);
+    }
+    throw e;
+  });
   // Synchronisation automatique toutes les 6 h
   const syncAll = async () => {
     for (const s of db.prepare('SELECT * FROM shops WHERE is_demo=0').all()) {
