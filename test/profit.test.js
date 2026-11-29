@@ -214,3 +214,17 @@ test('coûts fournisseur saisis en dollars : convertis en euros (paliers et coû
   const shop2 = db.prepare('SELECT * FROM shops WHERE id=1').get();
   assert.equal(compare(db, shop2, '2026-11-01', '2026-11-30').current.produit, Math.round((12.8 + 5.75 + 4) * 100) / 100);
 });
+
+test('ROI seuil : tient compte de l\'URSSAF (1 / part de la vente qui reste avant la pub)', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO users (email,pw_hash) VALUES ('a@b.c','x')").run();
+  db.prepare("INSERT INTO shops (user_id,name,fee_pct) VALUES (1,'S',0)").run();
+  db.prepare("INSERT INTO orders (shop_id,order_id,name,date,gross,revenue,cash,cancelled) VALUES (1,'o','#1','2026-11-10',1000,1000,1000,0)").run();
+  db.prepare("INSERT INTO order_items VALUES (1,'o','A','A',1,1000,300)").run();                          // produit 300
+  db.prepare("INSERT INTO expenses (shop_id,month,category,label,amount,recurring,unit,base) VALUES (1,'2026-11','social','URSSAF',20,0,'pct','vente')").run();  // 200
+  db.prepare("INSERT INTO ad_spend (shop_id,date,source,cost) VALUES (1,'2026-11-10','google',100)").run();
+  const shop = db.prepare('SELECT * FROM shops WHERE id=1').get();
+  const c = compare(db, shop, '2026-11-01', '2026-11-30').current;
+  assert.equal(c.breakEvenRoi, 2);          // 1000 / (1000 − 300 − 200) = 2
+  assert.equal(c.rRoi, 10);
+});
