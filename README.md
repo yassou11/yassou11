@@ -21,6 +21,7 @@ Node ≥ 22.13 (SQLite intégré, aucune dépendance native). Le bouton « Essay
 - **Récap** (base TTC) : Vente · Ads · Produit · Marge brut = Vente − Ads − Produit − charges fixes − frais de paiement · TVA = collectée (Vente × t/(1+t)) − déductible saisie · Impôt = IS × max(0, marge brut − TVA) · Marge net = marge brut − TVA − impôt, plus tous les ratios en % de la vente.
 - **Aucun taux imposé** : frais de paiement, TVA, IS, coût produit par défaut valent 0 tant que tu ne les renseignes pas (Réglages). L'app te l'indique.
 - **Charges** (Outils, Applications, autres, TVA déductible) : facultatives, récurrentes ou non, proratisées au nombre de jours de la période.
+- **Coûts fournisseur en dollars** : Réglages → « Devise de tes coûts fournisseur » = Dollars US + taux (1 € = 1,15 $) ; tes coûts manuels et paliers saisis en $ sont convertis en €.
 - **Coût produit** (ligne par ligne) : coût manuel (SKU) > **paliers par quantité** (onglet Produits : coût total pour 1, 2, 3… pièces, ex. 8,60 / 12,80 / 16,90 ; au-delà, coût moyen par pièce du dernier palier) > coût Shopify (« Coût par article ») > % par défaut des Réglages (ex. 33,33 pour une marge ×3).
 
 ## Connexions

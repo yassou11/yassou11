@@ -193,3 +193,24 @@ test('récap par semaine : semaines du lundi au dimanche, semaine en cours parti
   assert.equal(r.weeks[2].vente, 0);
   assert.equal(r.total.vente, 180); assert.equal(r.total.ads, 40);
 });
+
+test('coûts fournisseur saisis en dollars : convertis en euros (paliers et coût manuel), pas le coût Shopify', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO users (email,pw_hash) VALUES ('a@b.c','x')").run();
+  db.prepare("INSERT INTO shops (user_id,name,cost_usd_per_eur) VALUES (1,'S',1.15)").run();       // 1 € = 1,15 $
+  const o = db.prepare("INSERT INTO orders (shop_id,order_id,name,date,gross,revenue,cash,cancelled) VALUES (1,?,?,'2026-11-10',50,50,50,0)");
+  const it = db.prepare('INSERT INTO order_items VALUES (1,?,?,?,?,?,?)');
+  o.run('a', '#1'); it.run('a', 'P-1', 'Projecteur', 2, 30, null);          // palier 2 pièces : 12,80 $
+  o.run('b', '#2'); it.run('b', 'M-1', 'Manuel', 1, 20, null);              // coût manuel 5,75 $
+  o.run('c', '#3'); it.run('c', 'S-1', 'Shopify', 1, 20, 4);                // coût Shopify 4 (déjà en €)
+  db.prepare("INSERT INTO product_tiers VALUES (1,'Projecteur',1,8.6)").run();
+  db.prepare("INSERT INTO product_tiers VALUES (1,'Projecteur',2,12.8)").run();
+  db.prepare("INSERT INTO product_costs VALUES (1,'M-1',5.75)").run();
+  const shop = db.prepare('SELECT * FROM shops WHERE id=1').get();
+  const { current } = compare(db, shop, '2026-11-01', '2026-11-30');
+  assert.equal(current.produit, Math.round((12.8 / 1.15 + 5.75 / 1.15 + 4) * 100) / 100);        // 11,13 + 5,00 + 4,00
+  // sans taux (0) : les coûts saisis sont pris tels quels
+  db.prepare('UPDATE shops SET cost_usd_per_eur=0 WHERE id=1').run();
+  const shop2 = db.prepare('SELECT * FROM shops WHERE id=1').get();
+  assert.equal(compare(db, shop2, '2026-11-01', '2026-11-30').current.produit, Math.round((12.8 + 5.75 + 4) * 100) / 100);
+});

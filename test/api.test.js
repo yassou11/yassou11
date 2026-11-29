@@ -93,3 +93,14 @@ test('récap par semaine : route /weekly, nombre de semaines borné', async () =
   assert.equal((await call('GET', `/shops/${shop}/weekly`)).body.weeks.length, 12);
   close();
 });
+
+test('taux de change des coûts : enregistré, renvoyé, refusé s\'il est absurde', async () => {
+  const { call, close } = await boot();
+  await call('POST', '/signup', { email: 'a@b.co', password: 'password1' });
+  const shop = (await call('POST', '/shops', { name: 'S' })).body.id;
+  assert.equal((await call('PATCH', `/shops/${shop}`, { costUsdPerEur: 1.15 })).body.costUsdPerEur, 1.15);
+  assert.equal((await call('PATCH', `/shops/${shop}`, { costUsdPerEur: 0 })).body.costUsdPerEur, 0);   // retour aux coûts en €
+  assert.equal((await call('PATCH', `/shops/${shop}`, { costUsdPerEur: 50 })).status, 400);
+  assert.equal((await call('PATCH', `/shops/${shop}`, { costUsdPerEur: -1 })).status, 400);
+  close();
+});

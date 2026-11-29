@@ -83,7 +83,7 @@ function createApp(db) {
     shopifyClientId: s.shopify_client_id,
     gadsCustomerId: s.gads_customer_id, gadsLoginCustomerId: s.gads_login_customer_id,
     gadsConnected: !!s.gads_refresh_token, gadsImported: !!s.gads_imported,
-    feePct: s.fee_pct, feeFixed: s.fee_fixed, vatRate: s.vat_rate, taxRate: s.tax_rate, shippingCost: s.shipping_cost, defaultCogsPct: s.default_cogs_pct,
+    feePct: s.fee_pct, feeFixed: s.fee_fixed, vatRate: s.vat_rate, taxRate: s.tax_rate, shippingCost: s.shipping_cost, defaultCogsPct: s.default_cogs_pct, costUsdPerEur: s.cost_usd_per_eur,
     lastSyncAt: s.last_sync_at, lastSyncError: s.last_sync_error,
   });
   const ownShop = (req, res, next) => {
@@ -111,6 +111,11 @@ function createApp(db) {
     if (b.name !== undefined) { const n = String(b.name).trim().slice(0, 80); if (!n) return res.status(400).json({ error: 'Nom invalide' }); put('name', n); }
     for (const [key, col, max] of [['feePct','fee_pct',100],['feeFixed','fee_fixed',1000],['shippingCost','shipping_cost',1000],['defaultCogsPct','default_cogs_pct',100],['vatRate','vat_rate',100],['taxRate','tax_rate',100]]) {
       if (b[key] !== undefined) { const n = num(b[key], 0, max); if (n === null) return res.status(400).json({ error: `${key} invalide` }); put(col, n); }
+    }
+    if (b.costUsdPerEur !== undefined) {    // 0 = coûts en devise de la boutique ; sinon nombre de dollars pour 1 € (ex. 1,15)
+      const n = Number(b.costUsdPerEur);
+      if (!(n === 0 || (n >= 0.3 && n <= 5))) return res.status(400).json({ error: 'Taux de change invalide (ex. 1,15 pour 1 € = 1,15 $)' });
+      put('cost_usd_per_eur', n);
     }
     if (b.shopifyDomain !== undefined) {
       const d = String(b.shopifyDomain).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');

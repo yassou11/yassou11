@@ -414,7 +414,9 @@ VIEWS.expenses = async (v) => {
 
 VIEWS.products = async (v) => {
   const s = shop(), [list, tr] = await Promise.all([api(`/shops/${s.id}/products`), api(`/shops/${s.id}/tiers`)]);
-  const tierTxt = (ts) => ts.map((t) => `${t.qty} pièce${t.qty > 1 ? 's' : ''} : ${money(t.cost, 2)}`).join(' · ');
+  const usd = s.costUsdPerEur > 0, cur = usd ? '$' : '€';       // devise dans laquelle tu saisis tes coûts (Réglages)
+  const costTxt = (c) => usd ? `${num2(c)} $ <span class="mut">(≈ ${money(c / s.costUsdPerEur, 2)})</span>` : money(c, 2);
+  const tierTxt = (ts) => ts.map((t) => `${t.qty} pièce${t.qty > 1 ? 's' : ''} : ${costTxt(t.cost)}`).join(' · ');
   v.innerHTML = `<div class="card cardgap"><h3>Coût par quantité <span class="pill">achats groupés</span></h3>
     <p class="sub">Ton fournisseur te facture moins cher par pièce quand le client en prend plusieurs ? Indique le coût <b>total</b> pour 1, 2, 3… pièces (par exemple 1 pièce = 8,60 € · 2 pièces = 12,80 € · 3 pièces = 16,90 €) : une commande de 2 pièces compte alors 12,80 €, pas 2 × 8,60 €. Au-delà du dernier palier, l'app prolonge avec le coût moyen par pièce de ce palier. Cette règle passe avant le coût Shopify et le pourcentage par défaut.</p>
     <form id="tf"><div class="frow"><label class="f">Produit (nom exact vendu)<input name="title" list="titles" required autocomplete="off" placeholder="Choisis ou tape le nom du produit" style="min-width:300px"></label></div>
@@ -424,7 +426,7 @@ VIEWS.products = async (v) => {
     ${tr.products.length ? `<div class="sc" style="margin-top:12px"><table><tbody>${tr.products.map((p) => `<tr><td class="tl">${esc(p.title)}</td><td class="tl mut">${tierTxt(p.tiers)}</td>
       <td><button class="btn ghost" data-edit="${esc(p.title)}">Modifier</button> <button class="btn ghost" data-deltier="${esc(p.title)}" aria-label="Supprimer">✕</button></td></tr>`).join('')}</tbody></table></div>` : ''}</div>
     <div class="card"><h3>Coût d'achat par produit (SKU)</h3><p class="sub">Le coût vient du champ « Coût par article » de Shopify. S'il manque, indique-le ici : ta valeur est prioritaire. Sans coût, le % par défaut des Réglages s'applique (0 si non défini).</p>
-    <div class="sc"><table><thead><tr><th>SKU</th><th class="tl">Produit</th><th>Prix de vente</th><th>Coût Shopify</th><th>Coût manuel</th><th>Vendus</th></tr></thead><tbody>
+    <div class="sc"><table><thead><tr><th>SKU</th><th class="tl">Produit</th><th>Prix de vente</th><th>Coût Shopify</th><th>Coût manuel (${cur})</th><th>Vendus</th></tr></thead><tbody>
     ${list.map((p) => `<tr><td>${esc(p.sku)}</td><td class="tl">${esc(p.title)}</td><td>${money(p.price, 2)}</td><td>${p.shopifyCost ? money(p.shopifyCost, 2) : '<span class="neg">manquant</span>'}</td>
       <td><input type="number" step="0.01" min="0" class="mini" data-sku="${esc(p.sku)}" value="${p.overrideCost ?? ''}" placeholder="auto"></td><td>${p.sold}</td></tr>`).join('') || '<tr><td colspan="6" class="mut">Aucun produit vendu pour l\'instant. Connecte Shopify pour les voir.</td></tr>'}</tbody></table></div></div>`;
   $$('[data-sku]', v).forEach((i) => i.onchange = async () => {
@@ -433,7 +435,7 @@ VIEWS.products = async (v) => {
 
   // Paliers de coût par quantité
   const drawTiers = (ts) => {
-    $('#tRows').innerHTML = ts.map((t, k) => `<div class="row-actions"><label class="f" style="flex-direction:row;align-items:center;gap:6px">pour <input class="mini" style="width:64px" type="number" min="1" step="1" data-tq="${k}" value="${t.qty}"> pièce(s) → coût total <input class="mini" type="number" min="0" step="0.01" data-tc="${k}" value="${t.cost}" placeholder="0,00"> €</label></div>`).join('');
+    $('#tRows').innerHTML = ts.map((t, k) => `<div class="row-actions"><label class="f" style="flex-direction:row;align-items:center;gap:6px">pour <input class="mini" style="width:64px" type="number" min="1" step="1" data-tq="${k}" value="${t.qty}"> pièce(s) → coût total <input class="mini" type="number" min="0" step="0.01" data-tc="${k}" value="${t.cost}" placeholder="0,00"> ${cur}</label></div>`).join('');
   };
   const readTiers = () => $$('[data-tq]', v).map((q, k) => ({ qty: q.value, cost: $(`[data-tc="${k}"]`, v).value })).filter((t) => t.qty !== '' && t.cost !== '');
   drawTiers([{ qty: 1, cost: '' }, { qty: 2, cost: '' }, { qty: 3, cost: '' }]);
@@ -596,13 +598,19 @@ VIEWS.settings = async (v) => {
     <div class="frow"><label class="f">Coût produit par défaut (% du prix)<input name="defaultCogsPct" type="number" step="0.1" min="0" max="100" value="${val(s.defaultCogsPct)}" placeholder="non défini"></label>
     <label class="f">Taux de TVA (%)<input name="vatRate" type="number" step="0.1" min="0" max="100" value="${val(s.vatRate)}" placeholder="non défini"></label>
     <label class="f">Taux d'IS (%)<input name="taxRate" type="number" step="0.1" min="0" max="100" value="${val(s.taxRate)}" placeholder="non défini"></label></div>
+    <div class="frow"><label class="f">Devise de tes coûts fournisseur (onglet Produits)<select name="costCur"><option value="eur" ${s.costUsdPerEur > 0 ? '' : 'selected'}>${esc(s.currency)} (comme ta boutique)</option><option value="usd" ${s.costUsdPerEur > 0 ? 'selected' : ''}>Dollars US ($)</option></select></label>
+    <label class="f" id="fxWrap" style="${s.costUsdPerEur > 0 ? '' : 'display:none'}">Taux de change : 1 € = … $<input name="fx" type="number" step="0.0001" min="0.3" max="5" value="${val(s.costUsdPerEur)}" placeholder="ex. 1,15"></label></div>
+    <p class="sub">Si tu paies ton fournisseur en dollars, saisis tes coûts en $ dans l'onglet Produits : l'app les convertit en € avec ce taux. Pour le taux réel, divise le montant en $ d'un de tes paiements par le montant en € débité sur ton compte (il inclut les frais de change). Le coût « par article » de Shopify et le pourcentage par défaut ne sont pas convertis.</p>
     <div class="err" id="re"></div><button class="btn pri">Enregistrer</button></form></div>
     <div class="card" style="max-width:800px"><h3>Zone sensible</h3><p class="sub">Supprime cette boutique et toutes ses données de cette app (ta boutique Shopify n'est pas touchée).</p><button class="btn" id="del" style="color:var(--bad)">Supprimer cette boutique</button></div>`;
   $('#rf').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target, n = (k) => f[k].value === '' ? 0 : f[k].value;
-    try { await api(`/shops/${s.id}`, 'PATCH', { name: f.name.value, feePct: n('feePct'), feeFixed: n('feeFixed'), shippingCost: n('shippingCost'), defaultCogsPct: n('defaultCogsPct'), vatRate: n('vatRate'), taxRate: n('taxRate') });
+    const fx = f.costCur.value === 'usd' ? Number(String(f.fx.value).replace(',', '.')) : 0;
+    if (f.costCur.value === 'usd' && !(fx >= 0.3 && fx <= 5)) { $('#re').textContent = 'Indique le taux de change (par exemple 1,15 pour 1 € = 1,15 $).'; return; }
+    try { await api(`/shops/${s.id}`, 'PATCH', { name: f.name.value, feePct: n('feePct'), feeFixed: n('feeFixed'), shippingCost: n('shippingCost'), defaultCogsPct: n('defaultCogsPct'), vatRate: n('vatRate'), taxRate: n('taxRate'), costUsdPerEur: fx });
       state.shops = await api('/shops'); state.view = 'overview'; render(); } catch (er) { $('#re').textContent = er.message; }
   };
+  $('#rf [name=costCur]').onchange = (e) => { $('#fxWrap').style.display = e.target.value === 'usd' ? '' : 'none'; };
   $('#del').onclick = async () => { if (confirm('Supprimer définitivement cette boutique et ses données ?')) { await api(`/shops/${s.id}`, 'DELETE'); state.shopId = null; boot(); } };
 };
 
